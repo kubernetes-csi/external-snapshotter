@@ -48,6 +48,7 @@ import (
 	"github.com/kubernetes-csi/csi-lib-utils/leaderelection"
 	"github.com/kubernetes-csi/csi-lib-utils/metrics"
 	csirpc "github.com/kubernetes-csi/csi-lib-utils/rpc"
+	"github.com/kubernetes-csi/csi-lib-utils/secretcache"
 	"github.com/kubernetes-csi/csi-lib-utils/standardflags"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
 	controller "github.com/kubernetes-csi/external-snapshotter/v8/pkg/sidecar-controller"
@@ -88,6 +89,8 @@ var (
 	enableNodeDeployment        = flag.Bool("node-deployment", false, "Enables deploying the sidecar controller together with a CSI driver on nodes to manage snapshots for node-local volumes.")
 	groupSnapshotNamePrefix     = flag.String("groupsnapshot-name-prefix", "groupsnapshot", "Prefix to apply to the name of a created group snapshot")
 	groupSnapshotNameUUIDLength = flag.Int("groupsnapshot-name-uuid-length", -1, "Length in characters for the generated uuid of a created group snapshot. Defaults behavior is to NOT truncate.")
+	secretCacheTTL              = flag.Duration("secret-cache-ttl", 0, "How long the data of the Secrets holding snapshotter credentials is cached. An entry expires this long after it was read (use does not extend it). Rotated or deleted Secrets are noticed by then, or earlier, possibly after several attempts, when the CSI driver refuses the cached credentials (gRPC Unauthenticated or PermissionDenied). Must not be negative. 0 disables the cache, every use of a Secret then reads it from the API server.")
+	secretCacheMaxEntries       = flag.Int("secret-cache-max-entries", 128, "Maximum number of Secrets held by the cache enabled with --secret-cache-ttl. When the cache is full, the least recently used Secret is evicted. Ignored when --secret-cache-ttl is 0, must be at least 1 otherwise.")
 	featureGates                map[string]bool
 )
 
@@ -126,6 +129,15 @@ func main() {
 	// If distributed snapshotting is enabled and leaderElection is also set to true, return
 	if *enableNodeDeployment && standardflags.Configuration.LeaderElection {
 		klog.Error("Leader election cannot happen when node-deployment is set to true")
+		os.Exit(1)
+	}
+
+	if *secretCacheTTL < 0 {
+		klog.Error("--secret-cache-ttl must not be negative")
+		os.Exit(1)
+	}
+	if *secretCacheTTL > 0 && *secretCacheMaxEntries < 1 {
+		klog.Error("--secret-cache-max-entries must be at least 1 when --secret-cache-ttl is set")
 		os.Exit(1)
 	}
 
@@ -302,6 +314,12 @@ func main() {
 		volumeGroupSnapshotClassInformer = snapshotContentfactory.Groupsnapshot().V1().VolumeGroupSnapshotClasses()
 	}
 
+	secretCache, err := secretcache.New(ctx, kubeClient, *secretCacheTTL, *secretCacheMaxEntries)
+	if err != nil {
+		klog.Errorf("Failed to create the Secret cache: %v", err)
+		os.Exit(1)
+	}
+
 	ctrl := controller.NewCSISnapshotSideCarController(
 		snapClient,
 		kubeClient,
@@ -323,6 +341,7 @@ func main() {
 		volumeGroupSnapshotContentInformer,
 		volumeGroupSnapshotClassInformer,
 		workqueue.NewTypedItemExponentialFailureRateLimiter[string](*retryIntervalStart, *retryIntervalMax),
+		secretCache,
 	)
 
 	// handle SIGTERM and SIGINT by cancelling the context.

@@ -579,6 +579,7 @@ func TestGetCredentialsFromAnnotationForGroupSnapshot(t *testing.T) {
 					Data:       map[string][]byte{"key1": []byte("val1")},
 				}
 				ctrl.client = kubefake.NewSimpleClientset(secret)
+				ctrl.secretCache = newTestSecretCache(ctrl.client, 0)
 			}
 			creds, err := ctrl.GetCredentialsFromAnnotationForGroupSnapshot(test.content)
 
