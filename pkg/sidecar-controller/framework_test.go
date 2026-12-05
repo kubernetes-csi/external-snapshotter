@@ -582,6 +582,7 @@ func newTestController(kubeClient kubernetes.Interface, clientset clientset.Inte
 		informerFactory.Groupsnapshot().V1().VolumeGroupSnapshotContents(),
 		informerFactory.Groupsnapshot().V1().VolumeGroupSnapshotClasses(),
 		workqueue.NewTypedItemExponentialFailureRateLimiter[string](1*time.Millisecond, 1*time.Minute),
+		newTestSecretCache(kubeClient, 0),
 	)
 
 	ctrl.eventRecorder = record.NewFakeRecorder(1000)

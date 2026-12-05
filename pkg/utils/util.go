@@ -17,7 +17,6 @@ limitations under the License.
 package utils
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -31,7 +30,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 	klog "k8s.io/klog/v2"
 
@@ -477,24 +475,6 @@ func resolveTemplate(template string, params map[string]string) (string, error) 
 		return "", fmt.Errorf("invalid tokens: %q", missingParams.List())
 	}
 	return resolved, nil
-}
-
-// GetCredentials retrieves credentials stored in v1.SecretReference
-func GetCredentials(k8s kubernetes.Interface, ref *v1.SecretReference) (map[string]string, error) {
-	if ref == nil {
-		return nil, nil
-	}
-
-	secret, err := k8s.CoreV1().Secrets(ref.Namespace).Get(context.TODO(), ref.Name, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("error getting secret %s in namespace %s: %v", ref.Name, ref.Namespace, err)
-	}
-
-	credentials := map[string]string{}
-	for key, value := range secret.Data {
-		credentials[key] = string(value)
-	}
-	return credentials, nil
 }
 
 // NoResyncPeriodFunc Returns 0 for resyncPeriod in case resyncing is not needed.

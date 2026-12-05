@@ -107,7 +107,7 @@ func (handler *csiHandler) DeleteSnapshot(content *crdv1.VolumeSnapshotContent, 
 
 	err = handler.snapshotter.DeleteSnapshot(ctx, snapshotHandle, snapshotterCredentials)
 	if err != nil {
-		return fmt.Errorf("failed to delete snapshot content %s: %q", content.Name, err)
+		return fmt.Errorf("failed to delete snapshot content %s: %w", content.Name, err)
 	}
 
 	return nil
@@ -129,7 +129,7 @@ func (handler *csiHandler) GetSnapshotStatus(content *crdv1.VolumeSnapshotConten
 
 	csiSnapshotStatus, timestamp, size, groupSnapshotID, err := handler.snapshotter.GetSnapshotStatus(ctx, snapshotHandle, snapshotterListCredentials)
 	if err != nil {
-		return false, time.Time{}, 0, "", fmt.Errorf("failed to list snapshot for content %s: %q", content.Name, err)
+		return false, time.Time{}, 0, "", fmt.Errorf("failed to list snapshot for content %s: %w", content.Name, err)
 	}
 
 	return csiSnapshotStatus, timestamp, size, groupSnapshotID, nil
@@ -208,7 +208,7 @@ func (handler *csiHandler) GetGroupSnapshotStatus(content *groupsnapshotv1.Volum
 
 	csiSnapshotStatus, timestamp, err := handler.groupSnapshotter.GetGroupSnapshotStatus(ctx, groupSnapshotHandle, snapshotIDs, snapshotterCredentials)
 	if err != nil {
-		return false, time.Time{}, fmt.Errorf("failed to list group snapshot for group snapshot content %s: %q", content.Name, err)
+		return false, time.Time{}, fmt.Errorf("failed to list group snapshot for group snapshot content %s: %w", content.Name, err)
 	}
 
 	return csiSnapshotStatus, timestamp, nil
