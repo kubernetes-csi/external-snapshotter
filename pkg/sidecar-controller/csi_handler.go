@@ -171,15 +171,11 @@ func (handler *csiHandler) DeleteGroupSnapshot(content *groupsnapshotv1.VolumeGr
 	ctx, cancel := context.WithTimeout(context.Background(), handler.timeout)
 	defer cancel()
 
-	// NOTE: snapshotIDs are required for DeleteGroupSnapshot
-	if len(snapshotIDs) == 0 {
-		return fmt.Errorf("cannot delete group snapshot content %s. No snapshots found in the group snapshot", content.Name)
-	}
 	var groupSnapshotHandle string
 
-	if content.Status != nil && content.Status.VolumeGroupSnapshotHandle != nil {
+	if content.Status != nil && content.Status.VolumeGroupSnapshotHandle != nil && *content.Status.VolumeGroupSnapshotHandle != "" {
 		groupSnapshotHandle = *content.Status.VolumeGroupSnapshotHandle
-	} else if content.Spec.Source.GroupSnapshotHandles != nil {
+	} else if content.Spec.Source.GroupSnapshotHandles != nil && content.Spec.Source.GroupSnapshotHandles.VolumeGroupSnapshotHandle != "" {
 		groupSnapshotHandle = content.Spec.Source.GroupSnapshotHandles.VolumeGroupSnapshotHandle
 	} else {
 		return fmt.Errorf("failed to delete group snapshot content %s: groupsnapshotHandle is missing", content.Name)
