@@ -817,6 +817,22 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateGroupSnapshotContentStat
 				klog.Errorf("Failed to get credentials for group snapshot content %s: %v", groupSnapshotContent.Name, err)
 				return groupSnapshotContent, fmt.Errorf("failed to get credentials for group snapshot content %s: %v", groupSnapshotContent.Name, err)
 			}
+		} else if metav1.HasAnnotation(groupSnapshotContent.ObjectMeta, utils.AnnGetGroupSecretRefName) || metav1.HasAnnotation(groupSnapshotContent.ObjectMeta, utils.AnnGetGroupSecretRefNamespace) {
+			annGetSecretName := groupSnapshotContent.Annotations[utils.AnnGetGroupSecretRefName]
+			annGetSecretNamespace := groupSnapshotContent.Annotations[utils.AnnGetGroupSecretRefNamespace]
+			if annGetSecretName == "" || annGetSecretNamespace == "" {
+				return groupSnapshotContent, fmt.Errorf("cannot retrieve secrets for group snapshot content %#v, err: secret name or namespace not specified", groupSnapshotContent.Name)
+			}
+
+			groupSnapshotSecretRef := &v1.SecretReference{
+				Name:      annGetSecretName,
+				Namespace: annGetSecretNamespace,
+			}
+			groupSnapshotCredentials, err = utils.GetCredentials(ctrl.client, groupSnapshotSecretRef)
+			if err != nil {
+				klog.Errorf("Failed to get credentials for group snapshot content %s: %v", groupSnapshotContent.Name, err)
+				return groupSnapshotContent, fmt.Errorf("failed to get credentials for group snapshot content %s: %v", groupSnapshotContent.Name, err)
+			}
 		}
 
 		snapshotIDs := groupSnapshotContent.Spec.Source.GroupSnapshotHandles.VolumeSnapshotHandles
