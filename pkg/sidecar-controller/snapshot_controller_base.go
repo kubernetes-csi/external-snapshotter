@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kubernetes-csi/csi-lib-utils/secretcache"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/group_snapshotter"
 
@@ -51,6 +52,7 @@ import (
 type csiSnapshotSideCarController struct {
 	clientset                     clientset.Interface
 	client                        kubernetes.Interface
+	secretCache                   *secretcache.Cache
 	driverName                    string
 	eventRecorder                 record.EventRecorder
 	contentQueue                  workqueue.TypedRateLimitingInterface[string]
@@ -99,6 +101,7 @@ func NewCSISnapshotSideCarController(
 	volumeGroupSnapshotContentInformer groupsnapshotinformers.VolumeGroupSnapshotContentInformer,
 	volumeGroupSnapshotClassInformer groupsnapshotinformers.VolumeGroupSnapshotClassInformer,
 	groupSnapshotContentRateLimiter workqueue.TypedRateLimiter[string],
+	secretCache *secretcache.Cache,
 ) *csiSnapshotSideCarController {
 	broadcaster := record.NewBroadcaster()
 	broadcaster.StartLogging(klog.Infof)
@@ -109,6 +112,7 @@ func NewCSISnapshotSideCarController(
 	ctrl := &csiSnapshotSideCarController{
 		clientset:     clientset,
 		client:        client,
+		secretCache:   secretCache,
 		driverName:    driverName,
 		eventRecorder: eventRecorder,
 		handler:       NewCSIHandler(snapshotter, groupSnapshotter, timeout, snapshotNamePrefix, snapshotNameUUIDLength, groupSnapshotNamePrefix, groupSnapshotNameUUIDLength),

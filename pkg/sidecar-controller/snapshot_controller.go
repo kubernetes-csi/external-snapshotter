@@ -266,6 +266,7 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatusOperation(c
 	var driverName string
 	var groupSnapshotID string
 	var snapshotterListCredentials map[string]string
+	var snapshotterListSecretRef *v1.SecretReference
 
 	volumeGroupSnapshotMemberWithGroupSnapshotHandle := content.Status != nil && content.Status.VolumeGroupSnapshotHandle != nil
 
@@ -279,13 +280,14 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatusOperation(c
 				return content, fmt.Errorf("failed to get snapshot class %s for snapshot content %s: %v", *content.Spec.VolumeSnapshotClassName, content.Name, err)
 			}
 
-			snapshotterListSecretRef, err := utils.GetSecretReference(utils.SnapshotterListSecretParams, class.Parameters, content.GetObjectMeta().GetName(), nil)
+			ref, err := utils.GetSecretReference(utils.SnapshotterListSecretParams, class.Parameters, content.GetObjectMeta().GetName(), nil)
 			if err != nil {
 				klog.Errorf("Failed to get secret reference for snapshot content %s: %v", content.Name, err)
 				return content, fmt.Errorf("failed to get secret reference for snapshot content %s: %v", content.Name, err)
 			}
 
-			snapshotterListCredentials, err = utils.GetCredentials(ctrl.client, snapshotterListSecretRef)
+			snapshotterListSecretRef = ref
+			snapshotterListCredentials, err = ctrl.getCredentials(snapshotterListSecretRef)
 			if err != nil {
 				// Continue with deletion, as the secret may have already been deleted.
 				klog.Errorf("Failed to get credentials for snapshot content %s: %v", content.Name, err)
@@ -296,6 +298,7 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatusOperation(c
 		// The VolumeSnapshotContents that are a member of a VolumeGroupSnapshot will always
 		// have Spec.VolumeSnapshotClassName unset, use annotations for secrets in such case.
 		if volumeGroupSnapshotMemberWithGroupSnapshotHandle {
+			snapshotterListSecretRef = annotationSecretRef(content.ObjectMeta, utils.AnnDeletionSecretRefName, utils.AnnDeletionSecretRefNamespace)
 			snapshotterListCredentials, err = ctrl.GetCredentialsFromAnnotation(content)
 			if err != nil {
 				return content, fmt.Errorf("failed to get credentials from annotation for snapshot content %s: %v", content.Name, err)
@@ -304,6 +307,7 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatusOperation(c
 
 		readyToUse, creationTime, size, groupSnapshotID, err = ctrl.handler.GetSnapshotStatus(content, snapshotterListCredentials)
 		if err != nil {
+			ctrl.invalidateIfRefused(err, snapshotterListSecretRef, snapshotterListCredentials)
 			klog.Errorf("checkandUpdateContentStatusOperation: failed to call get snapshot status to check whether snapshot is ready to use %q", err)
 			return content, err
 		}
@@ -389,6 +393,7 @@ func (ctrl *csiSnapshotSideCarController) createSnapshotWrapper(content *crdv1.V
 		// If it is a final error, remove annotation to indicate
 		// storage system has responded with an error
 		klog.Infof("createSnapshotWrapper: CreateSnapshot for content %s returned error: %v", content.Name, err)
+		ctrl.invalidateIfRefused(err, annotationSecretRef(content.ObjectMeta, utils.AnnDeletionSecretRefName, utils.AnnDeletionSecretRefNamespace), snapshotterCredentials)
 		if isCSIFinalError(err) {
 			var removeAnnotationErr error
 			if content, removeAnnotationErr = ctrl.removeAnnVolumeSnapshotBeingCreated(content); removeAnnotationErr != nil {
@@ -581,6 +586,7 @@ func (ctrl *csiSnapshotSideCarController) deleteCSISnapshotOperation(content *cr
 
 	err = ctrl.handler.DeleteSnapshot(content, snapshotterCredentials)
 	if err != nil {
+		ctrl.invalidateIfRefused(err, annotationSecretRef(content.ObjectMeta, utils.AnnDeletionSecretRefName, utils.AnnDeletionSecretRefNamespace), snapshotterCredentials)
 		ctrl.eventRecorder.Event(content, v1.EventTypeWarning, "SnapshotDeleteError", "Failed to delete snapshot")
 		return content, fmt.Errorf("failed to delete snapshot %#v, err: %v", content.Name, err)
 	}
@@ -731,20 +737,12 @@ func (ctrl *csiSnapshotSideCarController) GetCredentialsFromAnnotation(content *
 	var err error
 
 	// Check if annotation exists
-	if metav1.HasAnnotation(content.ObjectMeta, utils.AnnDeletionSecretRefName) && metav1.HasAnnotation(content.ObjectMeta, utils.AnnDeletionSecretRefNamespace) {
-		annDeletionSecretName := content.Annotations[utils.AnnDeletionSecretRefName]
-		annDeletionSecretNamespace := content.Annotations[utils.AnnDeletionSecretRefNamespace]
-
-		snapshotterSecretRef := &v1.SecretReference{}
-
-		if annDeletionSecretName == "" || annDeletionSecretNamespace == "" {
+	if snapshotterSecretRef := annotationSecretRef(content.ObjectMeta, utils.AnnDeletionSecretRefName, utils.AnnDeletionSecretRefNamespace); snapshotterSecretRef != nil {
+		if snapshotterSecretRef.Name == "" || snapshotterSecretRef.Namespace == "" {
 			return nil, fmt.Errorf("cannot retrieve secrets for snapshot content %#v, err: secret name or namespace not specified", content.Name)
 		}
 
-		snapshotterSecretRef.Name = annDeletionSecretName
-		snapshotterSecretRef.Namespace = annDeletionSecretNamespace
-
-		snapshotterCredentials, err = utils.GetCredentials(ctrl.client, snapshotterSecretRef)
+		snapshotterCredentials, err = ctrl.getCredentials(snapshotterSecretRef)
 		if err != nil {
 			// Continue with deletion, as the secret may have already been deleted.
 			klog.Errorf("Failed to get credentials for snapshot %s: %s", content.Name, err.Error())

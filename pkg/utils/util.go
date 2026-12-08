@@ -480,6 +480,9 @@ func resolveTemplate(template string, params map[string]string) (string, error) 
 }
 
 // GetCredentials retrieves credentials stored in v1.SecretReference
+//
+// Deprecated: it reads the Secret from the API server on every call. Use
+// Cache.Get from github.com/kubernetes-csi/csi-lib-utils/secretcache instead.
 func GetCredentials(k8s kubernetes.Interface, ref *v1.SecretReference) (map[string]string, error) {
 	if ref == nil {
 		return nil, nil

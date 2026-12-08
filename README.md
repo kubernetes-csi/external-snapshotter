@@ -240,6 +240,10 @@ To use the volume group snapshot feature, install the Volume Group Snapshot CRDs
 
 * `--kube-api-burst <num>`: Burst for clients that communicate with the kubernetes apiserver. Defaults to `10`.
 
+* `--secret-cache-ttl <duration>`: How long the data of the Secrets holding snapshotter credentials is cached, so that many snapshots sharing one Secret do not each read it from the API server. An entry expires this long after it was read (use does not extend it). A rotated or deleted Secret is noticed by then, or earlier, possibly after several attempts, when the CSI driver refuses the cached credentials (gRPC `Unauthenticated` or `PermissionDenied`). Expired credentials are not used again, but can stay in memory until the Secret is next read or the cache evicts them. Defaults to `0`, which disables the cache.
+
+* `--secret-cache-max-entries <num>`: Maximum number of Secrets held by the cache. When the cache is full, the least recently used Secret is evicted. Ignored when `--secret-cache-ttl` is `0`, must be at least `1` otherwise. Defaults to `128`.
+
 * `--timeout <duration>`: Timeout of all calls to CSI driver. It should be set to value that accommodates majority of `CreateSnapshot`, `DeleteSnapshot`, and `ListSnapshots` calls. 1 minute is used by default.
 
 * `snapshot-name-prefix`: Prefix to apply to the name of a created snapshot. Default is `snapshot`.
