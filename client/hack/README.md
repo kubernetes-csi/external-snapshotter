@@ -17,6 +17,8 @@ go mod vendor
 
 The script uses the [code-generator](https://github.com/kubernetes/code-generator) version selected by `client/go.mod` and installs the generators in `bin/codegen/`. No separate checkout is needed. Commit both the generated files in `client/` and the updated copy in `vendor/`.
 
+After committing, run `make test-codegen` to verify the generated client at `HEAD` in a temporary Git worktree. `make test` runs this check and `make test-vendor-client`, which verifies the vendored copy.
+
 ## update-crd.sh
 
 NOTE: We need to keep both v1beta1 and v1 snapshot APIs but set served and storage version of v1beta1 to false. Please copy back the v1beta1 manifest back to the files as this script will remove it.
