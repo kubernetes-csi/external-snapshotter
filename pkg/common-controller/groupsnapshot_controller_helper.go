@@ -38,12 +38,12 @@ import (
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
 )
 
-func (ctrl *csiSnapshotCommonController) storeGroupSnapshotUpdate(groupsnapshot interface{}) (bool, error) {
-	return utils.StoreObjectUpdate(ctrl.groupSnapshotStore, groupsnapshot, "groupsnapshot")
+func (ctrl *csiSnapshotCommonController) storeGroupSnapshotUpdate(groupSnapshot *groupsnapshotv1.VolumeGroupSnapshot) (bool, error) {
+	return utils.StoreObjectUpdate(ctrl.groupSnapshotStore, groupSnapshot, "groupsnapshot")
 }
 
-func (ctrl *csiSnapshotCommonController) storeGroupSnapshotContentUpdate(groupsnapshotcontent interface{}) (bool, error) {
-	return utils.StoreObjectUpdate(ctrl.groupSnapshotContentStore, groupsnapshotcontent, "groupsnapshotcontent")
+func (ctrl *csiSnapshotCommonController) storeGroupSnapshotContentUpdate(groupContent *groupsnapshotv1.VolumeGroupSnapshotContent) (bool, error) {
+	return utils.StoreObjectUpdate(ctrl.groupSnapshotContentStore, groupContent, "groupsnapshotcontent")
 }
 
 // getGroupSnapshotClass is a helper function to get group snapshot class from the group snapshot class name.

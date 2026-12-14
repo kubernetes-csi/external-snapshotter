@@ -675,7 +675,7 @@ func (ctrl *csiSnapshotCommonController) initializeCaches() {
 	}
 
 	if ctrl.enableVolumeGroupSnapshots {
-		groupSnapshotList, err := ctrl.snapshotLister.List(labels.Everything())
+		groupSnapshotList, err := ctrl.groupSnapshotLister.List(labels.Everything())
 		if err != nil {
 			klog.Errorf("CSISnapshotController can't initialize caches: %v", err)
 			return
@@ -687,7 +687,7 @@ func (ctrl *csiSnapshotCommonController) initializeCaches() {
 			}
 		}
 
-		groupContentList, err := ctrl.contentLister.List(labels.Everything())
+		groupContentList, err := ctrl.groupSnapshotContentLister.List(labels.Everything())
 		if err != nil {
 			klog.Errorf("CSISnapshotController can't initialize caches: %v", err)
 			return
