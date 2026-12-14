@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -32,7 +32,7 @@ import (
 )
 
 type Interface interface {
-	Discovery() discovery.DiscoveryInterface
+	Discovery() discovery.DiscoveryInterfaces
 	GroupsnapshotV1() groupsnapshotv1.GroupsnapshotV1Interface
 	GroupsnapshotV1beta1() groupsnapshotv1beta1.GroupsnapshotV1beta1Interface
 	GroupsnapshotV1beta2() groupsnapshotv1beta2.GroupsnapshotV1beta2Interface
@@ -69,7 +69,7 @@ func (c *Clientset) SnapshotV1() snapshotv1.SnapshotV1Interface {
 }
 
 // Discovery retrieves the DiscoveryClient
-func (c *Clientset) Discovery() discovery.DiscoveryInterface {
+func (c *Clientset) Discovery() discovery.DiscoveryInterfaces {
 	if c == nil {
 		return nil
 	}
