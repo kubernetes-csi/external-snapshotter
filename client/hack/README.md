@@ -32,7 +32,7 @@ Generating lister code for 4 targets
 Generating informer code for 4 targets
 ```
 
-Commit both the generated files in `client/` and the updated copy in `vendor/`.
+Commit both the generated files in `client/` and the updated copy in `vendor/`. Then run `make test-codegen` to verify the generated client at `HEAD` in a temporary Git worktree. `make test` runs this check and `make test-vendor-client`, which verifies the vendored copy.
 
 ## update-crd.sh
 
