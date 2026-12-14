@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -25,11 +25,11 @@ import (
 // Interface provides access to all the informers in this group version.
 type Interface interface {
 	// VolumeGroupSnapshots returns a VolumeGroupSnapshotInformer.
-	VolumeGroupSnapshots() VolumeGroupSnapshotInformer
+	VolumeGroupSnapshots() TypedVolumeGroupSnapshotInformer
 	// VolumeGroupSnapshotClasses returns a VolumeGroupSnapshotClassInformer.
-	VolumeGroupSnapshotClasses() VolumeGroupSnapshotClassInformer
+	VolumeGroupSnapshotClasses() TypedVolumeGroupSnapshotClassInformer
 	// VolumeGroupSnapshotContents returns a VolumeGroupSnapshotContentInformer.
-	VolumeGroupSnapshotContents() VolumeGroupSnapshotContentInformer
+	VolumeGroupSnapshotContents() TypedVolumeGroupSnapshotContentInformer
 }
 
 type version struct {
@@ -43,17 +43,17 @@ func New(f internalinterfaces.SharedInformerFactory, namespace string, tweakList
 	return &version{factory: f, namespace: namespace, tweakListOptions: tweakListOptions}
 }
 
-// VolumeGroupSnapshots returns a VolumeGroupSnapshotInformer.
-func (v *version) VolumeGroupSnapshots() VolumeGroupSnapshotInformer {
+// VolumeGroupSnapshots returns a TypedVolumeGroupSnapshotInformer.
+func (v *version) VolumeGroupSnapshots() TypedVolumeGroupSnapshotInformer {
 	return &volumeGroupSnapshotInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
 
-// VolumeGroupSnapshotClasses returns a VolumeGroupSnapshotClassInformer.
-func (v *version) VolumeGroupSnapshotClasses() VolumeGroupSnapshotClassInformer {
+// VolumeGroupSnapshotClasses returns a TypedVolumeGroupSnapshotClassInformer.
+func (v *version) VolumeGroupSnapshotClasses() TypedVolumeGroupSnapshotClassInformer {
 	return &volumeGroupSnapshotClassInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// VolumeGroupSnapshotContents returns a VolumeGroupSnapshotContentInformer.
-func (v *version) VolumeGroupSnapshotContents() VolumeGroupSnapshotContentInformer {
+// VolumeGroupSnapshotContents returns a TypedVolumeGroupSnapshotContentInformer.
+func (v *version) VolumeGroupSnapshotContents() TypedVolumeGroupSnapshotContentInformer {
 	return &volumeGroupSnapshotContentInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
