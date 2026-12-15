@@ -8,50 +8,31 @@ This README documents:
 
 ## update-generated-code.sh
 
-This is the script to update clientset/informers/listers and API deepcopy code using [code-generator](https://github.com/kubernetes/code-generator).
+Run these commands from the repository root. If you're upgrading `k8s.io/code-generator`, first update the client module (replace `vX.Y.Z` with the desired version):
 
-Make sure to run this script after making changes to /client/apis/volumesnapshot/v1/types.go.
-
-### Pre-requisites for running update-generated-code.sh:
-
-* Set `GOPATH`
-    ```bash
-    export GOPATH=~/go
-    ```
-
-* Ensure external-snapshotter repository is at `~/go/src/github.com/kubernetes-csi/external-snapshotter`
-
-* Clone code-generator 
-    ```bash
-    cd ~/go/src/k8s.io
-    git clone https://github.com/kubernetes/code-generator.git 
-    ```
-* Checkout latest release version
-    ```bash
-    git checkout v0.30.0
-    ```
-
-* Ensure the file `kube_codegen.sh` exists
-
-    ```bash
-    ls ${GOPATH}/src/k8s.io/code-generator/kube_codegen.sh
-    ```
-  
-Update generated client code in external-snapshotter
-    
 ```bash
-    cd ~/go/src/github.com/kubernetes-csi/external-snapshotter/client
-    ./hack/update-generated-code.sh
-``` 
-
-Once you run the script, the code will be generated for volumesnapshot:v1 and volumegroupsnapshot:v1beta1, and you will get an output as follows:
-    
-```bash
-Generating deepcopy code for 2 targets
-Generating client code for 2 targets
-Generating lister code for 2 targets
-Generating informer code for 2 targets
+(cd client && go get k8s.io/code-generator@vX.Y.Z && go mod tidy)
 ```
+
+After changing API types under `client/apis/` or updating the generator, regenerate the clientset, informers, listers and deepcopy functions, then refresh the vendored copy:
+
+```bash
+./client/hack/update-generated-code.sh
+go mod vendor
+```
+
+The script uses the [code-generator](https://github.com/kubernetes/code-generator) version selected by `client/go.mod` and installs the generators in `bin/codegen/`. No separate checkout is needed. The first run may require network access to download dependencies.
+
+A complete run reports all four stages. For example:
+
+```text
+Generating deepcopy code for 4 targets
+Generating client code for 4 targets
+Generating lister code for 4 targets
+Generating informer code for 4 targets
+```
+
+Commit both the generated files in `client/` and the updated copy in `vendor/`.
 
 ## update-crd.sh
 
