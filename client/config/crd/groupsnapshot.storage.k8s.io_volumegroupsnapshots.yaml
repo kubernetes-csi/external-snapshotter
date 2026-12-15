@@ -210,6 +210,18 @@ spec:
                   The snapshot controller will keep retrying when an error occurs during the
                   group snapshot creation. Upon success, this error field will be cleared.
                 properties:
+                  errorCode:
+                    description: |-
+                      errorCode is the name of the gRPC status code returned by the CSI driver
+                      when the CSI CreateSnapshot or CreateVolumeGroupSnapshot call failed,
+                      for example "DeadlineExceeded" or "InvalidArgument".
+                      See https://github.com/grpc/grpc/blob/master/doc/statuscodes.md for the
+                      list of codes. Clients can use it to tell an operation that has
+                      definitively failed from one that may still be in progress on the
+                      storage system, for example a timeout (DeadlineExceeded) or an
+                      operation that is already pending (Aborted).
+                      It is not set when the error did not come from that CSI call.
+                    type: string
                   message:
                     description: |-
                       message is a string detailing the encountered error during snapshot
@@ -431,6 +443,18 @@ spec:
                   The snapshot controller will keep retrying when an error occurs during the
                   group snapshot creation. Upon success, this error field will be cleared.
                 properties:
+                  errorCode:
+                    description: |-
+                      errorCode is the name of the gRPC status code returned by the CSI driver
+                      when the CSI CreateSnapshot or CreateVolumeGroupSnapshot call failed,
+                      for example "DeadlineExceeded" or "InvalidArgument".
+                      See https://github.com/grpc/grpc/blob/master/doc/statuscodes.md for the
+                      list of codes. Clients can use it to tell an operation that has
+                      definitively failed from one that may still be in progress on the
+                      storage system, for example a timeout (DeadlineExceeded) or an
+                      operation that is already pending (Aborted).
+                      It is not set when the error did not come from that CSI call.
+                    type: string
                   message:
                     description: |-
                       message is a string detailing the encountered error during snapshot
@@ -651,6 +675,18 @@ spec:
                   The snapshot controller will keep retrying when an error occurs during the
                   group snapshot creation. Upon success, this error field will be cleared.
                 properties:
+                  errorCode:
+                    description: |-
+                      errorCode is the name of the gRPC status code returned by the CSI driver
+                      when the CSI CreateSnapshot or CreateVolumeGroupSnapshot call failed,
+                      for example "DeadlineExceeded" or "InvalidArgument".
+                      See https://github.com/grpc/grpc/blob/master/doc/statuscodes.md for the
+                      list of codes. Clients can use it to tell an operation that has
+                      definitively failed from one that may still be in progress on the
+                      storage system, for example a timeout (DeadlineExceeded) or an
+                      operation that is already pending (Aborted).
+                      It is not set when the error did not come from that CSI call.
+                    type: string
                   message:
                     description: |-
                       message is a string detailing the encountered error during snapshot

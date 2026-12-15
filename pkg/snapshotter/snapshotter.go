@@ -27,6 +27,8 @@ import (
 	"google.golang.org/grpc"
 
 	klog "k8s.io/klog/v2"
+
+	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
 )
 
 // Snapshotter implements CreateSnapshot/DeleteSnapshot operations against a remote CSI driver.
@@ -70,7 +72,7 @@ func (s *snapshot) CreateSnapshot(ctx context.Context, snapshotName string, volu
 
 	rsp, err := client.CreateSnapshot(ctx, &req)
 	if err != nil {
-		return "", "", time.Time{}, 0, false, nil, err
+		return "", "", time.Time{}, 0, false, nil, &utils.CreateRPCError{Err: err}
 	}
 	if rsp.Snapshot == nil {
 		return "", "", time.Time{}, 0, false, nil, fmt.Errorf("CreateSnapshot returned a nil snapshot for %s", snapshotName)

@@ -498,4 +498,16 @@ type VolumeSnapshotError struct {
 	// information.
 	// +optional
 	Message *string `json:"message,omitempty" protobuf:"bytes,2,opt,name=message"`
+
+	// errorCode is the name of the gRPC status code returned by the CSI driver
+	// when the CSI CreateSnapshot or CreateVolumeGroupSnapshot call failed,
+	// for example "DeadlineExceeded" or "InvalidArgument".
+	// See https://github.com/grpc/grpc/blob/master/doc/statuscodes.md for the
+	// list of codes. Clients can use it to tell an operation that has
+	// definitively failed from one that may still be in progress on the
+	// storage system, for example a timeout (DeadlineExceeded) or an
+	// operation that is already pending (Aborted).
+	// It is not set when the error did not come from that CSI call.
+	// +optional
+	ErrorCode *string `json:"errorCode,omitempty" protobuf:"bytes,3,opt,name=errorCode"`
 }

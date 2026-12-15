@@ -766,3 +766,19 @@ func sanitizeSidecarAnnotations(oldAnnotations, newAnnotations map[string]string
 	}
 	return newAnnotations
 }
+
+// CreateRPCError marks an error returned by the CSI CreateSnapshot or
+// CreateVolumeGroupSnapshot RPC itself, as opposed to an error that happened
+// before the RPC was sent (for example a failed driver name lookup). Only the
+// former tells whether the storage system definitively failed the request.
+type CreateRPCError struct {
+	Err error
+}
+
+func (e *CreateRPCError) Error() string {
+	return e.Err.Error()
+}
+
+func (e *CreateRPCError) Unwrap() error {
+	return e.Err
+}

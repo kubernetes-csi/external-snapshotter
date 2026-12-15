@@ -18,6 +18,7 @@ package sidecar_controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -127,7 +128,7 @@ func (ctrl *csiSnapshotSideCarController) createSnapshot(content *crdv1.VolumeSn
 	klog.V(5).Infof("createSnapshot for content [%s]: started", content.Name)
 	contentObj, err := ctrl.createSnapshotWrapper(content)
 	if err != nil {
-		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotCreationFailed", fmt.Sprintf("Failed to create snapshot: %v", err))
+		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotCreationFailed", fmt.Sprintf("Failed to create snapshot: %v", err), createErrorCode(err))
 		klog.Errorf("createSnapshot for content [%s]: error occurred in createSnapshotWrapper: %v", content.Name, err)
 		return true, err
 	}
@@ -147,7 +148,7 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatus(content *c
 	klog.V(5).Infof("checkandUpdateContentStatus[%s] started", content.Name)
 	contentObj, err := ctrl.checkandUpdateContentStatusOperation(content)
 	if err != nil {
-		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotContentCheckandUpdateFailed", fmt.Sprintf("Failed to check and update snapshot content: %v", err))
+		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotContentCheckandUpdateFailed", fmt.Sprintf("Failed to check and update snapshot content: %v", err), createErrorCode(err))
 		klog.Errorf("checkandUpdateContentStatus [%s]: error occurred %v", content.Name, err)
 		return true, err
 	}
@@ -166,10 +167,11 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatus(content *c
 //
 // * content - content to update
 // * eventtype, reason, message - event to send, see EventRecorder.Event()
-func (ctrl *csiSnapshotSideCarController) updateContentErrorStatusWithEvent(content *crdv1.VolumeSnapshotContent, eventtype, reason, message string) error {
+// * errorCode - gRPC code of the failed CSI create call, nil if the error did not come from that call
+func (ctrl *csiSnapshotSideCarController) updateContentErrorStatusWithEvent(content *crdv1.VolumeSnapshotContent, eventtype, reason, message string, errorCode *string) error {
 	klog.V(5).Infof("updateContentStatusWithEvent[%s]", content.Name)
 
-	if content.Status != nil && content.Status.Error != nil && *content.Status.Error.Message == message {
+	if content.Status != nil && content.Status.Error != nil && *content.Status.Error.Message == message && sameErrorCode(content.Status.Error.ErrorCode, errorCode) {
 		klog.V(4).Infof("updateContentStatusWithEvent[%s]: the same error %v is already set", content.Name, content.Status.Error)
 		return nil
 	}
@@ -180,7 +182,8 @@ func (ctrl *csiSnapshotSideCarController) updateContentErrorStatusWithEvent(cont
 		Time: &metav1.Time{
 			Time: time.Now(),
 		},
-		Message: &message,
+		Message:   &message,
+		ErrorCode: errorCode,
 	}
 	if content.Status == nil {
 		// Initialize status if nil
@@ -394,14 +397,15 @@ func (ctrl *csiSnapshotSideCarController) createSnapshotWrapper(content *crdv1.V
 		// storage system has responded with an error
 		klog.Infof("createSnapshotWrapper: CreateSnapshot for content %s returned error: %v", content.Name, err)
 		ctrl.invalidateIfRefused(err, annotationSecretRef(content.ObjectMeta, utils.AnnDeletionSecretRefName, utils.AnnDeletionSecretRefNamespace), snapshotterCredentials)
-		if isCSIFinalError(err) {
+		final := isCSIFinalError(unwrapCreateRPCError(err))
+		if final {
 			var removeAnnotationErr error
 			if content, removeAnnotationErr = ctrl.removeAnnVolumeSnapshotBeingCreated(content); removeAnnotationErr != nil {
 				return content, fmt.Errorf("failed to remove VolumeSnapshotBeingCreated annotation from the content %s: %s", content.Name, removeAnnotationErr)
 			}
 		}
 
-		return content, fmt.Errorf("failed to take snapshot of the volume %s: %q", *content.Spec.Source.VolumeHandle, err)
+		return content, newCreateError(fmt.Errorf("failed to take snapshot of the volume %s: %q", *content.Spec.Source.VolumeHandle, err), err)
 	}
 
 	klog.V(5).Infof("Created snapshot: driver %s, snapshotId %s, creationTime %v, size %d, readyToUse %t", driverName, snapshotID, creationTime, size, readyToUse)
@@ -884,6 +888,71 @@ func (ctrl csiSnapshotSideCarController) removeAnnVolumeSnapshotBeingCreated(con
 }
 
 // This function checks if the error is final
+// csiCreateError is returned when the CSI CreateSnapshot or
+// CreateVolumeGroupSnapshot call failed with a gRPC status. It carries the
+// gRPC code, which is stored in the errorCode field of the error in the status
+// of the content, see createErrorCode.
+type csiCreateError struct {
+	err  error
+	code codes.Code
+}
+
+func (e *csiCreateError) Error() string {
+	return e.err.Error()
+}
+
+func (e *csiCreateError) Unwrap() error {
+	return e.err
+}
+
+// unwrapCreateRPCError returns the error returned by the CSI create RPC if err
+// is a utils.CreateRPCError, and err itself otherwise.
+func unwrapCreateRPCError(err error) error {
+	var rpcErr *utils.CreateRPCError
+	if errors.As(err, &rpcErr) {
+		return rpcErr.Err
+	}
+	return err
+}
+
+// newCreateError returns wrapped as a csiCreateError that carries the gRPC
+// code of original, if original is a gRPC status error returned by the CSI
+// create RPC itself. Errors that happened before the RPC was sent, like a
+// failed driver name lookup, say nothing about the outcome of the create call.
+// They, and errors without a gRPC status, are returned unchanged and get no
+// errorCode.
+func newCreateError(wrapped, original error) error {
+	var rpcErr *utils.CreateRPCError
+	if !errors.As(original, &rpcErr) {
+		return wrapped
+	}
+	st, ok := status.FromError(rpcErr.Err)
+	if !ok {
+		return wrapped
+	}
+	return &csiCreateError{err: wrapped, code: st.Code()}
+}
+
+// sameErrorCode returns true if both error codes are unset or equal.
+func sameErrorCode(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// createErrorCode returns the name of the gRPC code of the failed CSI create
+// call carried by err, for example "DeadlineExceeded", or nil if err did not
+// come from that call.
+func createErrorCode(err error) *string {
+	var createErr *csiCreateError
+	if !errors.As(err, &createErr) {
+		return nil
+	}
+	code := createErr.code.String()
+	return &code
+}
+
 func isCSIFinalError(err error) bool {
 	// Sources:
 	// https://github.com/grpc/grpc/blob/master/doc/statuscodes.md

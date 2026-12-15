@@ -28,6 +28,7 @@ import (
 	"github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/fake"
 	groupsnapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v8/listers/volumegroupsnapshot/v1"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	"google.golang.org/grpc/codes"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -931,7 +932,8 @@ func TestUpdateGroupSnapshotContentErrorStatusWithEvent(t *testing.T) {
 		eventRecorder:             record.NewFakeRecorder(10),
 	}
 
-	err := ctrl.updateGroupSnapshotContentErrorStatusWithEvent(content, v1.EventTypeWarning, "TestReason", "test error message")
+	errorCode := codes.DeadlineExceeded.String()
+	err := ctrl.updateGroupSnapshotContentErrorStatusWithEvent(content, v1.EventTypeWarning, "TestReason", "test error message", &errorCode)
 	if err != nil {
 		t.Fatalf("updateGroupSnapshotContentErrorStatusWithEvent failed: %v", err)
 	}
@@ -940,7 +942,10 @@ func TestUpdateGroupSnapshotContentErrorStatusWithEvent(t *testing.T) {
 		t.Fatalf("Get after update failed: %v", getErr)
 	}
 	if updated.Status == nil || updated.Status.Error == nil || *updated.Status.Error.Message != "test error message" {
-		t.Errorf("expected error status to be set: %+v", updated.Status)
+		t.Fatalf("expected error status to be set: %+v", updated.Status)
+	}
+	if !sameErrorCode(updated.Status.Error.ErrorCode, &errorCode) {
+		t.Errorf("expected error code %s, got %s", formatCode(&errorCode), formatCode(updated.Status.Error.ErrorCode))
 	}
 }
 
