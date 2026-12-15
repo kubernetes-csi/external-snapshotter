@@ -18,6 +18,7 @@ package sidecar_controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -127,7 +128,7 @@ func (ctrl *csiSnapshotSideCarController) createSnapshot(content *crdv1.VolumeSn
 	klog.V(5).Infof("createSnapshot for content [%s]: started", content.Name)
 	contentObj, err := ctrl.createSnapshotWrapper(content)
 	if err != nil {
-		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotCreationFailed", fmt.Sprintf("Failed to create snapshot: %v", err))
+		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotCreationFailed", errorStatusMessage("Failed to create snapshot", err))
 		klog.Errorf("createSnapshot for content [%s]: error occurred in createSnapshotWrapper: %v", content.Name, err)
 		return true, err
 	}
@@ -147,7 +148,7 @@ func (ctrl *csiSnapshotSideCarController) checkandUpdateContentStatus(content *c
 	klog.V(5).Infof("checkandUpdateContentStatus[%s] started", content.Name)
 	contentObj, err := ctrl.checkandUpdateContentStatusOperation(content)
 	if err != nil {
-		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotContentCheckandUpdateFailed", fmt.Sprintf("Failed to check and update snapshot content: %v", err))
+		ctrl.updateContentErrorStatusWithEvent(contentObj, v1.EventTypeWarning, "SnapshotContentCheckandUpdateFailed", errorStatusMessage("Failed to check and update snapshot content", err))
 		klog.Errorf("checkandUpdateContentStatus [%s]: error occurred %v", content.Name, err)
 		return true, err
 	}
@@ -394,14 +395,15 @@ func (ctrl *csiSnapshotSideCarController) createSnapshotWrapper(content *crdv1.V
 		// storage system has responded with an error
 		klog.Infof("createSnapshotWrapper: CreateSnapshot for content %s returned error: %v", content.Name, err)
 		ctrl.invalidateIfRefused(err, annotationSecretRef(content.ObjectMeta, utils.AnnDeletionSecretRefName, utils.AnnDeletionSecretRefNamespace), snapshotterCredentials)
-		if isCSIFinalError(err) {
+		final := isCSIFinalError(unwrapCreateRPCError(err))
+		if final {
 			var removeAnnotationErr error
 			if content, removeAnnotationErr = ctrl.removeAnnVolumeSnapshotBeingCreated(content); removeAnnotationErr != nil {
 				return content, fmt.Errorf("failed to remove VolumeSnapshotBeingCreated annotation from the content %s: %s", content.Name, removeAnnotationErr)
 			}
 		}
 
-		return content, fmt.Errorf("failed to take snapshot of the volume %s: %q", *content.Spec.Source.VolumeHandle, err)
+		return content, markCreateError(fmt.Errorf("failed to take snapshot of the volume %s: %q", *content.Spec.Source.VolumeHandle, err), err, final)
 	}
 
 	klog.V(5).Infof("Created snapshot: driver %s, snapshotId %s, creationTime %v, size %d, readyToUse %t", driverName, snapshotID, creationTime, size, readyToUse)
@@ -884,6 +886,77 @@ func (ctrl csiSnapshotSideCarController) removeAnnVolumeSnapshotBeingCreated(con
 }
 
 // This function checks if the error is final
+const (
+	// finalErrorMarker and nonFinalErrorMarker are put at the very beginning
+	// of the error message in the status of a VolumeSnapshotContent or a
+	// VolumeGroupSnapshotContent (and are propagated to the VolumeSnapshot or
+	// VolumeGroupSnapshot by the snapshot-controller) when the CSI driver
+	// failed a CreateSnapshot or CreateVolumeGroupSnapshot call. They let a
+	// client tell the two cases apart without parsing the gRPC status code:
+	//   - final: the CSI driver rejected or failed the call. The snapshot is
+	//     for sure not being created on the storage system.
+	//   - non-final: the call timed out or was interrupted. The snapshot may
+	//     still be in progress on the storage system.
+	// In both cases the sidecar keeps retrying the call.
+	finalErrorMarker    = "[Final]"
+	nonFinalErrorMarker = "[NonFinal]"
+)
+
+// csiCreateError wraps an error returned by a CSI CreateSnapshot or
+// CreateVolumeGroupSnapshot call and records if it is a final error, see
+// isCSIFinalError.
+type csiCreateError struct {
+	err   error
+	final bool
+}
+
+func (e *csiCreateError) Error() string {
+	return e.err.Error()
+}
+
+func (e *csiCreateError) Unwrap() error {
+	return e.err
+}
+
+// errorStatusMessage composes the error message stored in the status of a
+// content. If err is caused by a failed CSI create call, the message starts
+// with finalErrorMarker or nonFinalErrorMarker. Other errors, which have
+// nothing to do with the outcome of a CSI create call, get no marker.
+func errorStatusMessage(prefix string, err error) string {
+	message := fmt.Sprintf("%s: %v", prefix, err)
+	var createErr *csiCreateError
+	if !errors.As(err, &createErr) {
+		return message
+	}
+	if createErr.final {
+		return finalErrorMarker + " " + message
+	}
+	return nonFinalErrorMarker + " " + message
+}
+
+// unwrapCreateRPCError returns the error returned by the CSI create RPC if err
+// is a utils.CreateRPCError, and err itself otherwise.
+func unwrapCreateRPCError(err error) error {
+	var rpcErr *utils.CreateRPCError
+	if errors.As(err, &rpcErr) {
+		return rpcErr.Err
+	}
+	return err
+}
+
+// markCreateError returns wrapped as a csiCreateError, so that it gets a
+// finalErrorMarker or nonFinalErrorMarker in the status message, only if
+// original is an error from the CSI create RPC itself. Errors that happened
+// before the RPC was sent, like a failed driver name lookup, say nothing about
+// the outcome of an earlier create call and are returned without a marker.
+func markCreateError(wrapped, original error, final bool) error {
+	var rpcErr *utils.CreateRPCError
+	if !errors.As(original, &rpcErr) {
+		return wrapped
+	}
+	return &csiCreateError{err: wrapped, final: final}
+}
+
 func isCSIFinalError(err error) bool {
 	// Sources:
 	// https://github.com/grpc/grpc/blob/master/doc/statuscodes.md
