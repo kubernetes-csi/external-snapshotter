@@ -22,9 +22,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"k8s.io/apimachinery/pkg/types"
 	k8smetrics "k8s.io/component-base/metrics"
+	"k8s.io/component-base/metrics/legacyregistry" // Go runtime & process metrics
+
+	// Anonymously import for rest client, work queue, leader election, and fifo metrics
+	_ "k8s.io/component-base/metrics/prometheus/clientgo"
+	_ "k8s.io/component-base/metrics/prometheus/version" // kubernetes_build_info metrics
 )
 
 const (
@@ -268,7 +274,6 @@ func (opMgr *operationMetricsManager) recordCancelMetricLocked(val OperationValu
 
 func (opMgr *operationMetricsManager) init() {
 	opMgr.registry = k8smetrics.NewKubeRegistry()
-	k8smetrics.RegisterProcessStartTime(opMgr.registry.Register)
 	opMgr.opLatencyMetrics = k8smetrics.NewHistogramVec(
 		&k8smetrics.HistogramOpts{
 			Subsystem: subSystem,
@@ -315,7 +320,8 @@ func (opMgr *operationMetricsManager) scheduleOpsInFlightMetric(ctx context.Cont
 
 func (opMgr *operationMetricsManager) PrepareMetricsPath(mux *http.ServeMux, pattern string, logger promhttp.Logger) error {
 	mux.Handle(pattern, k8smetrics.HandlerFor(
-		opMgr.registry,
+		// The legacy registry holds the Go runtime, process and client-go metrics.
+		prometheus.Gatherers{opMgr.registry, legacyregistry.DefaultGatherer},
 		k8smetrics.HandlerOpts{
 			ErrorLog:      logger,
 			ErrorHandling: k8smetrics.ContinueOnError,
