@@ -14,10 +14,12 @@ import (
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/record"
@@ -67,11 +69,12 @@ func TestDeleteCSIGroupSnapshotOperation(t *testing.T) {
 
 // fakeGroupSnapshotHandler implements Handler for group snapshot tests.
 type fakeGroupSnapshotHandler struct {
-	createGroupSnapshotErr    error
-	createGroupSnapshotResult func() (driverName, groupSnapshotID string, snapshots []*csi.Snapshot, creationTime time.Time, readyToUse bool, err error)
-	getGroupSnapshotStatusErr error
-	getGroupSnapshotStatus    func() (readyToUse bool, creationTime time.Time, err error)
-	deleteGroupSnapshotErr    error
+	createGroupSnapshotErr      error
+	createGroupSnapshotResult   func() (driverName, groupSnapshotID string, snapshots []*csi.Snapshot, creationTime time.Time, readyToUse bool, err error)
+	getGroupSnapshotStatusErr   error
+	getGroupSnapshotStatus      func() (readyToUse bool, creationTime time.Time, err error)
+	getGroupSnapshotStatusCreds map[string]string
+	deleteGroupSnapshotErr      error
 }
 
 func (f *fakeGroupSnapshotHandler) CreateSnapshot(_ *v1.VolumeSnapshotContent, _, _ map[string]string, _ *csi.TopologyRequirement) (string, string, time.Time, int64, bool, []*csi.Topology, error) {
@@ -92,7 +95,8 @@ func (f *fakeGroupSnapshotHandler) CreateGroupSnapshot(_ *groupsnapshotv1.Volume
 	}
 	return "driver", "group-id", nil, time.Now(), true, nil
 }
-func (f *fakeGroupSnapshotHandler) GetGroupSnapshotStatus(_ *groupsnapshotv1.VolumeGroupSnapshotContent, _ []string, _ map[string]string) (bool, time.Time, error) {
+func (f *fakeGroupSnapshotHandler) GetGroupSnapshotStatus(_ *groupsnapshotv1.VolumeGroupSnapshotContent, _ []string, creds map[string]string) (bool, time.Time, error) {
+	f.getGroupSnapshotStatusCreds = creds
 	if f.getGroupSnapshotStatusErr != nil {
 		return false, time.Time{}, f.getGroupSnapshotStatusErr
 	}
@@ -400,6 +404,127 @@ func TestCheckandUpdateGroupSnapshotContentStatusNotReadyRequeues(t *testing.T) 
 	if !requeue {
 		t.Error("expected requeue when the group snapshot is not ready to use yet")
 	}
+}
+
+func TestCheckandUpdateGroupSnapshotContentStatusGetSecretAnnotations(t *testing.T) {
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "get-secret",
+			Namespace: testNamespace,
+		},
+		Data: map[string][]byte{
+			"token": []byte("s3cr3t"),
+		},
+	}
+
+	t.Run("resolves get secret from annotations when no class is specified", func(t *testing.T) {
+		content := newGroupSnapshotContentWithHandles(
+			"preprov-ann-secret", "uid", "snap", testNamespace,
+			"group-h", []string{"snap-1"}, "",
+			v1.VolumeSnapshotContentDelete, nil, false, nil,
+		)
+		content.Spec.VolumeGroupSnapshotClassName = nil
+		content.Annotations = map[string]string{
+			utils.AnnGetGroupSecretRefName:      "get-secret",
+			utils.AnnGetGroupSecretRefNamespace: testNamespace,
+		}
+
+		client := fake.NewSimpleClientset(content)
+		kubeClient := kubefake.NewSimpleClientset(secret)
+		store := cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc)
+		handler := &fakeGroupSnapshotHandler{}
+		ctrl := &csiSnapshotSideCarController{
+			clientset:                 client,
+			client:                    kubeClient,
+			groupSnapshotContentStore: store,
+			handler:                   handler,
+			eventRecorder:             record.NewFakeRecorder(10),
+		}
+
+		requeue, err := ctrl.checkandUpdateGroupSnapshotContentStatus(content)
+		if err != nil {
+			t.Fatalf("expected no error, got: %v", err)
+		}
+		if requeue {
+			t.Error("expected no requeue when readyToUse is true")
+		}
+		if handler.getGroupSnapshotStatusCreds["token"] != "s3cr3t" {
+			t.Errorf("expected credential token=s3cr3t, got %v", handler.getGroupSnapshotStatusCreds)
+		}
+	})
+
+	t.Run("errors when only secret name annotation is set", func(t *testing.T) {
+		content := newGroupSnapshotContentWithHandles(
+			"preprov-ann-missing-ns", "uid", "snap", testNamespace,
+			"group-h", []string{"snap-1"}, "",
+			v1.VolumeSnapshotContentDelete, nil, false, nil,
+		)
+		content.Spec.VolumeGroupSnapshotClassName = nil
+		content.Annotations = map[string]string{
+			utils.AnnGetGroupSecretRefName: "get-secret",
+		}
+
+		ctrl := &csiSnapshotSideCarController{
+			clientset:                 fake.NewSimpleClientset(content),
+			client:                    kubefake.NewSimpleClientset(secret),
+			groupSnapshotContentStore: cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+			handler:                   &fakeGroupSnapshotHandler{},
+			eventRecorder:             record.NewFakeRecorder(10),
+		}
+
+		if _, err := ctrl.checkandUpdateGroupSnapshotContentStatusOperation(content); err == nil {
+			t.Fatal("expected error when secret namespace annotation is missing")
+		}
+	})
+
+	t.Run("errors when only secret namespace annotation is set", func(t *testing.T) {
+		content := newGroupSnapshotContentWithHandles(
+			"preprov-ann-missing-name", "uid", "snap", testNamespace,
+			"group-h", []string{"snap-1"}, "",
+			v1.VolumeSnapshotContentDelete, nil, false, nil,
+		)
+		content.Spec.VolumeGroupSnapshotClassName = nil
+		content.Annotations = map[string]string{
+			utils.AnnGetGroupSecretRefNamespace: testNamespace,
+		}
+
+		ctrl := &csiSnapshotSideCarController{
+			clientset:                 fake.NewSimpleClientset(content),
+			client:                    kubefake.NewSimpleClientset(secret),
+			groupSnapshotContentStore: cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+			handler:                   &fakeGroupSnapshotHandler{},
+			eventRecorder:             record.NewFakeRecorder(10),
+		}
+
+		if _, err := ctrl.checkandUpdateGroupSnapshotContentStatusOperation(content); err == nil {
+			t.Fatal("expected error when secret name annotation is missing")
+		}
+	})
+
+	t.Run("errors when referenced secret does not exist", func(t *testing.T) {
+		content := newGroupSnapshotContentWithHandles(
+			"preprov-ann-not-found", "uid", "snap", testNamespace,
+			"group-h", []string{"snap-1"}, "",
+			v1.VolumeSnapshotContentDelete, nil, false, nil,
+		)
+		content.Spec.VolumeGroupSnapshotClassName = nil
+		content.Annotations = map[string]string{
+			utils.AnnGetGroupSecretRefName:      "missing-secret",
+			utils.AnnGetGroupSecretRefNamespace: testNamespace,
+		}
+
+		ctrl := &csiSnapshotSideCarController{
+			clientset:                 fake.NewSimpleClientset(content),
+			client:                    kubefake.NewSimpleClientset(),
+			groupSnapshotContentStore: cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+			handler:                   &fakeGroupSnapshotHandler{},
+			eventRecorder:             record.NewFakeRecorder(10),
+		}
+
+		if _, err := ctrl.checkandUpdateGroupSnapshotContentStatusOperation(content); err == nil {
+			t.Fatal("expected error when referenced secret does not exist")
+		}
+	})
 }
 
 // TestCreateGroupSnapshotWrapperSuccess tests full success path: setAnn, CreateGroupSnapshot, updateStatus, removeAnn.
