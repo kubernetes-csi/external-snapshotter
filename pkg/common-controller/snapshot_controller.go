@@ -1128,7 +1128,11 @@ func (ctrl *csiSnapshotCommonController) checkandBindSnapshotContent(snapshot *c
 			Value: string(snapshot.UID),
 		},
 	}
-	if snapshot.Spec.VolumeSnapshotClassName != nil {
+	// Only set the class from the VolumeSnapshot when the content does not
+	// already carry one. A pre-provisioned content created by an administrator
+	// must keep its own class: overwriting it makes the CSI sidecar resolve
+	// parameters from the wrong class.
+	if snapshot.Spec.VolumeSnapshotClassName != nil && content.Spec.VolumeSnapshotClassName == nil {
 		className := *(snapshot.Spec.VolumeSnapshotClassName)
 		patches = append(patches, utils.PatchOp{
 			Op:    "replace",
