@@ -286,7 +286,7 @@ func (ctrl *csiSnapshotSideCarController) deleteCSIGroupSnapshotOperation(groupS
 	err = ctrl.handler.DeleteGroupSnapshot(groupSnapshotContent, snapshotIDs, snapshotterCredentials)
 	if err != nil {
 		ctrl.invalidateIfRefused(err, annotationSecretRef(groupSnapshotContent.ObjectMeta, utils.AnnDeletionGroupSecretRefName, utils.AnnDeletionGroupSecretRefNamespace), snapshotterCredentials)
-		ctrl.eventRecorder.Event(groupSnapshotContent, v1.EventTypeWarning, "GroupSnapshotDeleteError", "Failed to delete group snapshot")
+		ctrl.eventRecorder.Event(groupSnapshotContent, v1.EventTypeWarning, "GroupSnapshotDeleteError", fmt.Sprintf("Failed to delete group snapshot: %v", err))
 		return fmt.Errorf("failed to delete group snapshot %#v, err: %v", groupSnapshotContent.Name, err)
 	}
 	// the group snapshot has been deleted from the underlying storage system, update

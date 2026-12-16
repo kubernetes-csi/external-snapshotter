@@ -33,6 +33,9 @@ import (
 type fakeGroupSnapshotter struct {
 	createGroupSnapshotResult func() (driverName, groupSnapshotID string, snapshots []*csi.Snapshot, timestamp time.Time, readyToUse bool, err error)
 	deleteGroupSnapshotErr    error
+	deletedGroupSnapshotID    string
+	deletedSnapshotIDs        []string
+	deleteGroupSnapshotCalled bool
 	getGroupSnapshotStatus    func() (readyToUse bool, timestamp time.Time, err error)
 }
 
@@ -44,6 +47,9 @@ func (f *fakeGroupSnapshotter) CreateGroupSnapshot(ctx context.Context, groupSna
 }
 
 func (f *fakeGroupSnapshotter) DeleteGroupSnapshot(ctx context.Context, groupSnapshotID string, snapshotIDs []string, snapshotterCredentials map[string]string) error {
+	f.deleteGroupSnapshotCalled = true
+	f.deletedGroupSnapshotID = groupSnapshotID
+	f.deletedSnapshotIDs = snapshotIDs
 	return f.deleteGroupSnapshotErr
 }
 
@@ -165,17 +171,38 @@ func TestCreateGroupSnapshot(t *testing.T) {
 func TestDeleteGroupSnapshot(t *testing.T) {
 	handler := newCSIHandlerWithFakeGroupSnapshotter(&fakeGroupSnapshotter{})
 
-	t.Run("empty snapshotIDs", func(t *testing.T) {
+	t.Run("empty snapshotIDs proceeds with group handle", func(t *testing.T) {
+		fakeGS := &fakeGroupSnapshotter{}
+		h := newCSIHandlerWithFakeGroupSnapshotter(fakeGS)
 		content := &groupsnapshotv1.VolumeGroupSnapshotContent{
 			ObjectMeta: metav1.ObjectMeta{Name: "gsc-del-1"},
 			Status:     &groupsnapshotv1.VolumeGroupSnapshotContentStatus{VolumeGroupSnapshotHandle: ptrString("handle-1")},
 		}
-		err := handler.DeleteGroupSnapshot(content, nil, nil)
-		if err == nil {
-			t.Fatal("expected error when snapshotIDs is empty")
+		err := h.DeleteGroupSnapshot(content, nil, nil)
+		if err != nil {
+			t.Fatalf("expected DeleteGroupSnapshot to succeed with empty snapshotIDs, got: %v", err)
 		}
-		if !contains(err.Error(), "No snapshots found") {
-			t.Errorf("expected 'No snapshots' error, got: %v", err)
+		if !fakeGS.deleteGroupSnapshotCalled {
+			t.Fatal("expected groupSnapshotter.DeleteGroupSnapshot to be called")
+		}
+		if fakeGS.deletedGroupSnapshotID != "handle-1" {
+			t.Errorf("deletedGroupSnapshotID = %q, want %q", fakeGS.deletedGroupSnapshotID, "handle-1")
+		}
+		if len(fakeGS.deletedSnapshotIDs) != 0 {
+			t.Errorf("deletedSnapshotIDs = %v, want empty", fakeGS.deletedSnapshotIDs)
+		}
+	})
+
+	t.Run("empty snapshotIDs propagates driver error", func(t *testing.T) {
+		fakeGS := &fakeGroupSnapshotter{deleteGroupSnapshotErr: errors.New("snapshot_ids required")}
+		h := newCSIHandlerWithFakeGroupSnapshotter(fakeGS)
+		content := &groupsnapshotv1.VolumeGroupSnapshotContent{
+			ObjectMeta: metav1.ObjectMeta{Name: "gsc-del-1-err"},
+			Status:     &groupsnapshotv1.VolumeGroupSnapshotContentStatus{VolumeGroupSnapshotHandle: ptrString("handle-1")},
+		}
+		err := h.DeleteGroupSnapshot(content, nil, nil)
+		if err == nil || !contains(err.Error(), "snapshot_ids required") {
+			t.Fatalf("expected driver error, got: %v", err)
 		}
 	})
 
