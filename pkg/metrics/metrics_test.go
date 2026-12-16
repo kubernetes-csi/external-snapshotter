@@ -23,6 +23,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	cmg "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/component-base/metrics/legacyregistry"
 )
 
 var (
@@ -720,25 +722,46 @@ func containsMetrics(expectedMfs, gotMfs []*cmg.MetricFamily) bool {
 	return true
 }
 
-func TestProcessStartTimeMetricExist(t *testing.T) {
-	mgr, srv := initMgr()
-	defer shutdown(srv)
-	metricsFamilies, err := mgr.GetRegistry().Gather()
-	if err != nil {
-		t.Fatalf("Error fetching metrics: %v", err)
+type gatherErrorLogger struct {
+	t     *testing.T
+	count int
+}
+
+func (l *gatherErrorLogger) Println(v ...interface{}) {
+	l.count++
+	l.t.Logf("gather error: %v", v)
+}
+
+func TestAdditionalRegistryServed(t *testing.T) {
+	mgr := NewMetricsManager().WithAdditionalRegistry(legacyregistry.DefaultGatherer)
+	mux := http.NewServeMux()
+	logger := &gatherErrorLogger{t: t}
+	if err := mgr.PrepareMetricsPath(mux, httpPattern, logger); err != nil {
+		t.Fatalf("Failed to prepare metrics path: %v", err)
 	}
 
-	for _, metricsFamily := range metricsFamilies {
-		if metricsFamily.GetName() == processStartTimeMetric {
-			return
-		}
-		m := metricsFamily.GetMetric()
-		if m[0].GetGauge().GetValue() <= 0 {
-			t.Fatalf("Expected non zero timestamp for process start time")
-		}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, httpPattern, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("unexpected status code %d, body: %s", w.Code, w.Body.String())
+	}
+	if logger.count != 0 {
+		t.Errorf("metrics endpoint logged %d gather errors, want none", logger.count)
 	}
 
-	t.Fatalf("Metrics does not contain %v. Scraped content: %v", processStartTimeMetric, metricsFamilies)
+	// Every metric must be served exactly once: process_start_time_seconds comes from
+	// the legacy registry, the manager's own registry must not register it as well.
+	body := w.Body.String()
+	for _, name := range []string{
+		"snapshot_controller_operations_in_flight",
+		processStartTimeMetric,
+		"go_goroutines",
+		"go_gc_heap_live_bytes",
+	} {
+		if got := strings.Count(body, "\n"+name+" "); got != 1 {
+			t.Errorf("metric %q served %d times, want exactly 1", name, got)
+		}
+	}
 }
 
 func TestRecordVolumeGroupSnapshotMetrics(t *testing.T) {

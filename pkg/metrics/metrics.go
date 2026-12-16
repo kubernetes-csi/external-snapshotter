@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"k8s.io/apimachinery/pkg/types"
 	k8smetrics "k8s.io/component-base/metrics"
@@ -115,6 +116,12 @@ type MetricsManager interface {
 
 	// GetRegistry() returns the metrics.KubeRegistry used by this metrics manager.
 	GetRegistry() k8smetrics.KubeRegistry
+
+	// WithAdditionalRegistry can be used to ensure additional non-snapshot-controller registries
+	// are served through PrepareMetricsPath
+	//
+	// registry - Any registry which implements Gather() (e.g. k8smetrics.KubeRegistry, prometheus.Registry, etc.)
+	WithAdditionalRegistry(registry prometheus.Gatherer) MetricsManager
 }
 
 // OperationKey is a structure which holds information to
@@ -170,6 +177,9 @@ type operationMetricsManager struct {
 	// registry is a wrapper around Prometheus Registry
 	registry k8smetrics.KubeRegistry
 
+	// gatherers served by PrepareMetricsPath: registry plus any additional registries
+	gatherers prometheus.Gatherers
+
 	// opLatencyMetrics is a Histogram metrics for operation time per request
 	opLatencyMetrics *k8smetrics.HistogramVec
 
@@ -183,6 +193,9 @@ func NewMetricsManager() MetricsManager {
 		cache: make(map[OperationKey]OperationValue),
 	}
 	mgr.init()
+	mgr.gatherers = prometheus.Gatherers{
+		mgr.GetRegistry(),
+	}
 	return mgr
 }
 
@@ -268,7 +281,6 @@ func (opMgr *operationMetricsManager) recordCancelMetricLocked(val OperationValu
 
 func (opMgr *operationMetricsManager) init() {
 	opMgr.registry = k8smetrics.NewKubeRegistry()
-	k8smetrics.RegisterProcessStartTime(opMgr.registry.Register)
 	opMgr.opLatencyMetrics = k8smetrics.NewHistogramVec(
 		&k8smetrics.HistogramOpts{
 			Subsystem: subSystem,
@@ -315,7 +327,7 @@ func (opMgr *operationMetricsManager) scheduleOpsInFlightMetric(ctx context.Cont
 
 func (opMgr *operationMetricsManager) PrepareMetricsPath(mux *http.ServeMux, pattern string, logger promhttp.Logger) error {
 	mux.Handle(pattern, k8smetrics.HandlerFor(
-		opMgr.registry,
+		opMgr.gatherers,
 		k8smetrics.HandlerOpts{
 			ErrorLog:      logger,
 			ErrorHandling: k8smetrics.ContinueOnError,
@@ -326,6 +338,11 @@ func (opMgr *operationMetricsManager) PrepareMetricsPath(mux *http.ServeMux, pat
 
 func (opMgr *operationMetricsManager) GetRegistry() k8smetrics.KubeRegistry {
 	return opMgr.registry
+}
+
+func (opMgr *operationMetricsManager) WithAdditionalRegistry(registry prometheus.Gatherer) MetricsManager {
+	opMgr.gatherers = append(opMgr.gatherers, registry)
+	return opMgr
 }
 
 // snapshotProvisionType represents which kind of snapshot a metric is

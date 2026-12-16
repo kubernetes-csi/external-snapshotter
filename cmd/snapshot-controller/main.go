@@ -60,6 +60,9 @@ import (
 	"k8s.io/component-base/logs"
 	logsapi "k8s.io/component-base/logs/api/v1"
 	_ "k8s.io/component-base/logs/json/register"
+	"k8s.io/component-base/metrics/legacyregistry"
+	_ "k8s.io/component-base/metrics/prometheus/clientgo/leaderelection" // register leader election in the default legacy registry
+	_ "k8s.io/component-base/metrics/prometheus/workqueue"               // register work queues in the default legacy registry
 )
 
 // Command line flags
@@ -217,6 +220,10 @@ func main() {
 
 	// Create and register metrics manager
 	metricsManager := metrics.NewMetricsManager()
+	// Add default legacy registry so that metrics manager serves Go runtime and process metrics,
+	// including process_start_time_seconds. Also registers the `k8s.io/component-base/`
+	// work queue and leader election metrics we anonymously import.
+	metricsManager.WithAdditionalRegistry(legacyregistry.DefaultGatherer)
 	wg := &sync.WaitGroup{}
 
 	mux := http.NewServeMux()
