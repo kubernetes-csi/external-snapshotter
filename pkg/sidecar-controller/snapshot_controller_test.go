@@ -14,10 +14,14 @@ limitations under the License.
 package sidecar_controller
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/cache"
 )
@@ -138,5 +142,82 @@ func TestShouldDelete(t *testing.T) {
 			t.Errorf("Got %t but expected %t for test: %s", result, test.expectedReturn, test.name)
 		}
 
+	}
+}
+
+func TestErrorStatusMessage(t *testing.T) {
+	// createError mimics what createSnapshotWrapper returns for the error err
+	// returned by the snapshotter.
+	createError := func(err error) error {
+		wrapped := fmt.Errorf("failed to take snapshot of the volume vol-1: %q", err)
+		return markCreateError(wrapped, err, isCSIFinalError(unwrapCreateRPCError(err)))
+	}
+	rpcError := func(err error) error {
+		return &utils.CreateRPCError{Err: err}
+	}
+
+	tests := []struct {
+		name     string
+		err      error
+		expected string
+	}{
+		{
+			name:     "final CSI error",
+			err:      createError(rpcError(status.Error(codes.InvalidArgument, "bad parameter"))),
+			expected: `[Final] Failed to create snapshot: failed to take snapshot of the volume vol-1: "rpc error: code = InvalidArgument desc = bad parameter"`,
+		},
+		{
+			name:     "timeout is not final",
+			err:      createError(rpcError(status.Error(codes.DeadlineExceeded, "context deadline exceeded"))),
+			expected: `[NonFinal] Failed to create snapshot: failed to take snapshot of the volume vol-1: "rpc error: code = DeadlineExceeded desc = context deadline exceeded"`,
+		},
+		{
+			name:     "aborted is not final",
+			err:      createError(rpcError(status.Error(codes.Aborted, "operation pending"))),
+			expected: `[NonFinal] Failed to create snapshot: failed to take snapshot of the volume vol-1: "rpc error: code = Aborted desc = operation pending"`,
+		},
+		{
+			name:     "non-gRPC error from the create RPC is not final",
+			err:      createError(rpcError(errors.New("connection not ready"))),
+			expected: `[NonFinal] Failed to create snapshot: failed to take snapshot of the volume vol-1: "connection not ready"`,
+		},
+		{
+			name:     "wrapped create error keeps the marker",
+			err:      fmt.Errorf("wrapped: %w", createError(rpcError(status.Error(codes.Internal, "boom")))),
+			expected: `[Final] Failed to create snapshot: wrapped: failed to take snapshot of the volume vol-1: "rpc error: code = Internal desc = boom"`,
+		},
+		{
+			// For example the driver name lookup failing before the RPC is
+			// sent. It must not be reported as final even though it is an
+			// Internal gRPC error, an earlier call may still be in progress.
+			name:     "gRPC error from before the create RPC has no marker",
+			err:      createError(status.Error(codes.Internal, "failed to get driver name")),
+			expected: `Failed to create snapshot: failed to take snapshot of the volume vol-1: "rpc error: code = Internal desc = failed to get driver name"`,
+		},
+		{
+			name:     "error unrelated to the CSI create call has no marker",
+			err:      errors.New("failed to get input parameters"),
+			expected: "Failed to create snapshot: failed to get input parameters",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := errorStatusMessage("Failed to create snapshot", test.err)
+			if got != test.expected {
+				t.Errorf("expected message %q, got %q", test.expected, got)
+			}
+		})
+	}
+}
+
+func TestUnwrapCreateRPCError(t *testing.T) {
+	inner := status.Error(codes.DeadlineExceeded, "timeout")
+	if got := unwrapCreateRPCError(&utils.CreateRPCError{Err: inner}); got != inner {
+		t.Errorf("expected the wrapped error to be returned, got %v", got)
+	}
+	plain := errors.New("plain")
+	if got := unwrapCreateRPCError(plain); got != plain {
+		t.Errorf("expected the error itself to be returned, got %v", got)
 	}
 }
