@@ -293,6 +293,21 @@ func (ctrl *csiSnapshotSideCarController) syncContentByKey(key string) (requeue 
 				klog.Errorf("%v", err)
 			}
 			if !new {
+				if err == nil {
+					// The informer cache is older than a version this sidecar
+					// already stored, typically because the sidecar wrote it
+					// itself (e.g. removing the being-created annotation after
+					// CreateSnapshot succeeded) and the informer has not caught
+					// up yet. The informer event for that newer version is
+					// ignored by ShouldEnqueueContentChange because the change
+					// was made by the sidecar, so dropping the key here would
+					// leave nothing to look at the content again until the next
+					// resync (or forever if resync is ignored), e.g. to process
+					// a deletionTimestamp set while the snapshot was being
+					// created. Requeue to re-read the informer cache later.
+					klog.V(4).Infof("syncContentByKey[%s]: informer has version %s, older than the version already stored; requeueing", key, content.ResourceVersion)
+					return true, nil
+				}
 				return false, nil
 			}
 			requeue, err = ctrl.syncContent(content)
