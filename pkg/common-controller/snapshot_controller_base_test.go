@@ -22,13 +22,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1"
+	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	"github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/fake"
 	informers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/metrics"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	coreinformers "k8s.io/client-go/informers"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/workqueue"
 )
@@ -127,5 +132,51 @@ func TestRunShutsDownEventBroadcaster(t *testing.T) {
 				t.Errorf("expected event broadcaster Shutdown to be called once, got %d", got)
 			}
 		})
+	}
+}
+
+func TestInitializeCaches(t *testing.T) {
+	factory := informers.NewSharedInformerFactory(fake.NewSimpleClientset(), 0)
+	snapshots := factory.Snapshot().V1().VolumeSnapshots()
+	contents := factory.Snapshot().V1().VolumeSnapshotContents()
+	groupSnapshots := factory.Groupsnapshot().V1().VolumeGroupSnapshots()
+	groupContents := factory.Groupsnapshot().V1().VolumeGroupSnapshotContents()
+	ctrl := &csiSnapshotCommonController{
+		enableVolumeGroupSnapshots: true,
+		snapshotLister:             snapshots.Lister(),
+		contentLister:              contents.Lister(),
+		groupSnapshotLister:        groupSnapshots.Lister(),
+		groupSnapshotContentLister: groupContents.Lister(),
+		snapshotStore:              cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+		contentStore:               cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+		groupSnapshotStore:         cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+		groupSnapshotContentStore:  cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+	}
+
+	// Use identical keys across kinds so a key match alone cannot hide a wrong lister.
+	snapshotMeta := metav1.ObjectMeta{Name: "snapshot", Namespace: "default"}
+	contentMeta := metav1.ObjectMeta{Name: "content"}
+	entries := []struct {
+		informer cache.SharedIndexInformer
+		store    cache.Store
+		obj      any
+	}{
+		{snapshots.Informer(), ctrl.snapshotStore, &crdv1.VolumeSnapshot{ObjectMeta: snapshotMeta}},
+		{contents.Informer(), ctrl.contentStore, &crdv1.VolumeSnapshotContent{ObjectMeta: contentMeta}},
+		{groupSnapshots.Informer(), ctrl.groupSnapshotStore, &groupsnapshotv1.VolumeGroupSnapshot{ObjectMeta: snapshotMeta}},
+		{groupContents.Informer(), ctrl.groupSnapshotContentStore, &groupsnapshotv1.VolumeGroupSnapshotContent{ObjectMeta: contentMeta}},
+	}
+	for _, entry := range entries {
+		if err := entry.informer.GetIndexer().Add(entry.obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ctrl.initializeCaches()
+
+	for _, entry := range entries {
+		if diff := cmp.Diff([]any{entry.obj}, entry.store.List()); diff != "" {
+			t.Errorf("%T store mismatch (-want +got):\n%s", entry.obj, diff)
+		}
 	}
 }
