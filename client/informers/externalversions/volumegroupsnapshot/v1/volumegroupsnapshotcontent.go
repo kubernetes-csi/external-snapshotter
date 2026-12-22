@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -28,16 +28,45 @@ import (
 	volumegroupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/listers/volumegroupsnapshot/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // VolumeGroupSnapshotContentInformer provides access to a shared informer and lister for
-// VolumeGroupSnapshotContents.
+// VolumeGroupSnapshotContents. Prefer using the type-safe variant (see [TypedVolumeGroupSnapshotContentInformer]).
 type VolumeGroupSnapshotContentInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() volumegroupsnapshotv1.VolumeGroupSnapshotContentLister
 }
+
+// TypedVolumeGroupSnapshotContentInformer provides access to a shared informer and lister for
+// VolumeGroupSnapshotContents, including the type-safe TypedInformer variant.
+// It is a superset of VolumeGroupSnapshotContentInformer.
+type TypedVolumeGroupSnapshotContentInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() VolumeGroupSnapshotContentIndexInformer
+	Lister() volumegroupsnapshotv1.VolumeGroupSnapshotContentLister
+}
+
+// VolumeGroupSnapshotContentIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type VolumeGroupSnapshotContentIndexInformer cache.TypedSharedIndexInformer[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent]
+
+// VolumeGroupSnapshotContentHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for VolumeGroupSnapshotContent.
+type VolumeGroupSnapshotContentHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent]
+
+// VolumeGroupSnapshotContentDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for VolumeGroupSnapshotContent.
+type VolumeGroupSnapshotContentDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent]
+
+// VolumeGroupSnapshotContentFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for VolumeGroupSnapshotContent.
+type VolumeGroupSnapshotContentFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent]
+
+// VolumeGroupSnapshotContentIndexers is a specialization of [cache.TypedIndexers] for VolumeGroupSnapshotContent.
+type VolumeGroupSnapshotContentIndexers = cache.TypedIndexers[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent]
+
+// DeletedVolumeGroupSnapshotContent is a specialization of [cache.DeletedObject] for VolumeGroupSnapshotContent.
+type DeletedVolumeGroupSnapshotContent = cache.DeletedObject[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent]
 
 type volumeGroupSnapshotContentInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -47,55 +76,132 @@ type volumeGroupSnapshotContentInformer struct {
 // NewVolumeGroupSnapshotContentInformer constructs a new informer for VolumeGroupSnapshotContent type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedVolumeGroupSnapshotContentInformer]).
 func NewVolumeGroupSnapshotContentInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredVolumeGroupSnapshotContentInformer(client, resyncPeriod, indexers, nil)
+	return NewVolumeGroupSnapshotContentInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedVolumeGroupSnapshotContentInformer constructs a new informer for VolumeGroupSnapshotContent type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedVolumeGroupSnapshotContentInformer(client versioned.Interface, resyncPeriod time.Duration, indexers VolumeGroupSnapshotContentIndexers) VolumeGroupSnapshotContentIndexInformer {
+	return NewTypedVolumeGroupSnapshotContentInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredVolumeGroupSnapshotContentInformer constructs a new informer for VolumeGroupSnapshotContent type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredVolumeGroupSnapshotContentInformer]).
 func NewFilteredVolumeGroupSnapshotContentInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
+	return NewTypedVolumeGroupSnapshotContentInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredVolumeGroupSnapshotContentInformer constructs a new informer for VolumeGroupSnapshotContent type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredVolumeGroupSnapshotContentInformer(client versioned.Interface, resyncPeriod time.Duration, indexers VolumeGroupSnapshotContentIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) VolumeGroupSnapshotContentIndexInformer {
+	return NewTypedVolumeGroupSnapshotContentInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewVolumeGroupSnapshotContentInformerWithOptions constructs a new informer for VolumeGroupSnapshotContent type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedVolumeGroupSnapshotContentInformerWithOptions]).
+func NewVolumeGroupSnapshotContentInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedVolumeGroupSnapshotContentInformerWithOptions(client, options)
+}
+
+// NewTypedVolumeGroupSnapshotContentInformerWithOptions constructs a new informer for VolumeGroupSnapshotContent type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedVolumeGroupSnapshotContentInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) VolumeGroupSnapshotContentIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "groupsnapshot.storage.k8s.io", Version: "v1", Resource: "volumegroupsnapshotcontents"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent](cache.NewSharedIndexInformerWithOptions(
 		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListFunc: func(options metav1.ListOptions) (runtime.Object, error) {
+			ListFunc: func(opts metav1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().List(context.Background(), options)
+				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().List(context.Background(), opts)
 			},
-			WatchFunc: func(options metav1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts metav1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().Watch(context.Background(), options)
+				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options metav1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().List(ctx, options)
+				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options metav1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().Watch(ctx, options)
+				return client.GroupsnapshotV1().VolumeGroupSnapshotContents().Watch(ctx, opts)
 			},
 		}, client),
 		&apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *volumeGroupSnapshotContentInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredVolumeGroupSnapshotContentInformer(client, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedVolumeGroupSnapshotContentInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *volumeGroupSnapshotContentInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *volumeGroupSnapshotContentInformer) TypedInformer() VolumeGroupSnapshotContentIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent](f.factory.InformerFor(&apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent{}, f.defaultInformer))
 }
 
 func (f *volumeGroupSnapshotContentInformer) Lister() volumegroupsnapshotv1.VolumeGroupSnapshotContentLister {
 	return volumegroupsnapshotv1.NewVolumeGroupSnapshotContentLister(f.Informer().GetIndexer())
+}
+
+// ToTypedVolumeGroupSnapshotContentInformer converts an untyped informer into a TypedVolumeGroupSnapshotContentInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *VolumeGroupSnapshotContent. If that is not the case, calling type-safe methods of the returned
+// TypedVolumeGroupSnapshotContentInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedVolumeGroupSnapshotContentInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedVolumeGroupSnapshotContentInformer(informer VolumeGroupSnapshotContentInformer) TypedVolumeGroupSnapshotContentInformer {
+	if informer, ok := informer.(TypedVolumeGroupSnapshotContentInformer); ok {
+		return informer
+	}
+	return &volumeGroupSnapshotContentTypedInformerAdapter{informer}
+}
+
+type volumeGroupSnapshotContentTypedInformerAdapter struct {
+	VolumeGroupSnapshotContentInformer
+}
+
+func (a *volumeGroupSnapshotContentTypedInformerAdapter) TypedInformer() VolumeGroupSnapshotContentIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent](a.Informer())
+}
+
+// ToVolumeGroupSnapshotContentIndexInformer converts an untyped informer into a VolumeGroupSnapshotContentIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *VolumeGroupSnapshotContent. If that is not the case, calling type-safe methods of the returned
+// VolumeGroupSnapshotContentIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a VolumeGroupSnapshotContentIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToVolumeGroupSnapshotContentIndexInformer(informer cache.SharedIndexInformer) VolumeGroupSnapshotContentIndexInformer {
+	if informer, ok := informer.(VolumeGroupSnapshotContentIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisvolumegroupsnapshotv1.VolumeGroupSnapshotContent](informer)
 }

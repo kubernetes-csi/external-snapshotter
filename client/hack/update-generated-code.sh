@@ -18,9 +18,18 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-SCRIPT_ROOT=$(unset CDPATH && cd $(dirname "${BASH_SOURCE[0]}")/.. && pwd)
+SCRIPT_ROOT=$(unset CDPATH && cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "${SCRIPT_ROOT}"
 
-source "${GOPATH}/src/k8s.io/code-generator/kube_codegen.sh"
+# Use the generator selected by client/go.mod, not a workspace or tag override.
+export GOWORK=off
+unset KUBE_CODEGEN_TAG
+# Prow may set -mod=vendor for the root module, but client has no vendor tree.
+export GOFLAGS=
+export GOBIN="${SCRIPT_ROOT}/../bin/codegen"
+CODEGEN_ROOT=$(go list -find -f '{{.Dir}}' k8s.io/code-generator)
+# shellcheck source=/dev/null
+source "${CODEGEN_ROOT}/kube_codegen.sh"
 
 kube::codegen::gen_helpers \
     --boilerplate "${SCRIPT_ROOT}/hack/boilerplate.go.txt" \
