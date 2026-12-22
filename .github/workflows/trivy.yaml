@@ -14,16 +14,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v6
 
-      - name: Parse go version from release-tools/prow.sh
-        run: |
-          GO_VERSION=$(cat release-tools/prow.sh  | grep "configvar CSI_PROW_GO_VERSION_BUILD" | awk '{print $3}' | sed 's/"//g')
-          echo "Using go from release-tools: $GO_VERSION"
-          echo "$GO_VERSION" >> '.go-version'
-
       - name: Install go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: .go-version
+          go-version-file: go.mod
 
       - name: Build images from Dockerfile
         run: |

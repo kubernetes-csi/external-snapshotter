@@ -22,9 +22,9 @@ import (
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumesnapshot/v1"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/features"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/utils"
 	v1 "k8s.io/api/core/v1"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 )

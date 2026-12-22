@@ -39,20 +39,20 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
-	server "k8s.io/apiserver/pkg/server"
+	"k8s.io/apiserver/pkg/server/signals"
 
 	klog "k8s.io/klog/v2"
 
 	"github.com/kubernetes-csi/csi-lib-utils/leaderelection"
 	"github.com/kubernetes-csi/csi-lib-utils/standardflags"
-	controller "github.com/kubernetes-csi/external-snapshotter/v8/pkg/common-controller"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/metrics"
+	controller "github.com/kubernetes-csi/external-snapshotter/v9/pkg/common-controller"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/features"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/metrics"
 
-	clientset "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned"
-	snapshotscheme "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/scheme"
-	informers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions"
-	groupsnapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumegroupsnapshot/v1"
+	clientset "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned"
+	snapshotscheme "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned/scheme"
+	informers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions"
+	groupsnapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumegroupsnapshot/v1"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	coreinformers "k8s.io/client-go/informers"
 	utilflag "k8s.io/component-base/cli/flag"
@@ -301,7 +301,7 @@ func main() {
 		ctx, terminate = context.WithCancel(ctx)
 		var cancelControllerCtx context.CancelFunc
 		controllerCtx, cancelControllerCtx = context.WithCancel(ctx)
-		shutdownHandler = server.SetupSignalHandler()
+		shutdownHandler = signals.SetupSignalHandler()
 
 		defer terminate()
 

@@ -26,7 +26,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/kubernetes-csi/csi-lib-utils/standardflags"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/webhook"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/webhook"
 )
 
 var (

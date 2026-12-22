@@ -18,6 +18,12 @@ CMDS=snapshot-controller csi-snapshotter snapshot-conversion-webhook snapshot-to
 all: build
 include release-tools/build.make
 
+.PHONY: test-codegen
+test: test-codegen
+test-codegen:
+	@ echo; echo "### $@:"
+	@ hack/verify-generated-code.sh
+
 # The test-vendor-client target performs vendor checks in both
 # the external-snapshotter module and the client module.
 # This target has been added for the following reasons:

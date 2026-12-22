@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -21,8 +21,8 @@ package v1beta1
 import (
 	context "context"
 
-	volumegroupsnapshotv1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1beta1"
-	scheme "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/scheme"
+	volumegroupsnapshotv1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1beta1"
+	scheme "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned/scheme"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	types "k8s.io/apimachinery/pkg/types"
 	watch "k8s.io/apimachinery/pkg/watch"
@@ -40,6 +40,7 @@ type VolumeGroupSnapshotClassInterface interface {
 	Create(ctx context.Context, volumeGroupSnapshotClass *volumegroupsnapshotv1beta1.VolumeGroupSnapshotClass, opts v1.CreateOptions) (*volumegroupsnapshotv1beta1.VolumeGroupSnapshotClass, error)
 	Update(ctx context.Context, volumeGroupSnapshotClass *volumegroupsnapshotv1beta1.VolumeGroupSnapshotClass, opts v1.UpdateOptions) (*volumegroupsnapshotv1beta1.VolumeGroupSnapshotClass, error)
 	Delete(ctx context.Context, name string, opts v1.DeleteOptions) error
+	DeleteWithResult(ctx context.Context, name string, opts v1.DeleteOptions) (v1.APIResult, error)
 	DeleteCollection(ctx context.Context, opts v1.DeleteOptions, listOpts v1.ListOptions) error
 	Get(ctx context.Context, name string, opts v1.GetOptions) (*volumegroupsnapshotv1beta1.VolumeGroupSnapshotClass, error)
 	List(ctx context.Context, opts v1.ListOptions) (*volumegroupsnapshotv1beta1.VolumeGroupSnapshotClassList, error)

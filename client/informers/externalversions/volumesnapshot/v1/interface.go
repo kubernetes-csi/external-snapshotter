@@ -1,5 +1,5 @@
 /*
-Copyright 2024 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -19,17 +19,17 @@ limitations under the License.
 package v1
 
 import (
-	internalinterfaces "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/internalinterfaces"
+	internalinterfaces "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/internalinterfaces"
 )
 
 // Interface provides access to all the informers in this group version.
 type Interface interface {
-	// VolumeSnapshots returns a VolumeSnapshotInformer.
-	VolumeSnapshots() VolumeSnapshotInformer
-	// VolumeSnapshotClasses returns a VolumeSnapshotClassInformer.
-	VolumeSnapshotClasses() VolumeSnapshotClassInformer
-	// VolumeSnapshotContents returns a VolumeSnapshotContentInformer.
-	VolumeSnapshotContents() VolumeSnapshotContentInformer
+	// VolumeSnapshots returns a TypedVolumeSnapshotInformer.
+	VolumeSnapshots() TypedVolumeSnapshotInformer
+	// VolumeSnapshotClasses returns a TypedVolumeSnapshotClassInformer.
+	VolumeSnapshotClasses() TypedVolumeSnapshotClassInformer
+	// VolumeSnapshotContents returns a TypedVolumeSnapshotContentInformer.
+	VolumeSnapshotContents() TypedVolumeSnapshotContentInformer
 }
 
 type version struct {
@@ -43,17 +43,17 @@ func New(f internalinterfaces.SharedInformerFactory, namespace string, tweakList
 	return &version{factory: f, namespace: namespace, tweakListOptions: tweakListOptions}
 }
 
-// VolumeSnapshots returns a VolumeSnapshotInformer.
-func (v *version) VolumeSnapshots() VolumeSnapshotInformer {
+// VolumeSnapshots returns a TypedVolumeSnapshotInformer.
+func (v *version) VolumeSnapshots() TypedVolumeSnapshotInformer {
 	return &volumeSnapshotInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
 
-// VolumeSnapshotClasses returns a VolumeSnapshotClassInformer.
-func (v *version) VolumeSnapshotClasses() VolumeSnapshotClassInformer {
+// VolumeSnapshotClasses returns a TypedVolumeSnapshotClassInformer.
+func (v *version) VolumeSnapshotClasses() TypedVolumeSnapshotClassInformer {
 	return &volumeSnapshotClassInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// VolumeSnapshotContents returns a VolumeSnapshotContentInformer.
-func (v *version) VolumeSnapshotContents() VolumeSnapshotContentInformer {
+// VolumeSnapshotContents returns a TypedVolumeSnapshotContentInformer.
+func (v *version) VolumeSnapshotContents() TypedVolumeSnapshotContentInformer {
 	return &volumeSnapshotContentInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }

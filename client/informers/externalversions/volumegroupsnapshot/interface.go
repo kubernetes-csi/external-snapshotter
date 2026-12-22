@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -19,10 +19,10 @@ limitations under the License.
 package volumegroupsnapshot
 
 import (
-	internalinterfaces "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/internalinterfaces"
-	v1 "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumegroupsnapshot/v1"
-	v1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumegroupsnapshot/v1beta1"
-	v1beta2 "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumegroupsnapshot/v1beta2"
+	internalinterfaces "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/internalinterfaces"
+	v1 "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumegroupsnapshot/v1"
+	v1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumegroupsnapshot/v1beta1"
+	v1beta2 "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumegroupsnapshot/v1beta2"
 )
 
 // Interface provides access to each of this group's versions.

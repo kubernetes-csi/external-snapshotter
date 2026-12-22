@@ -37,7 +37,7 @@ import (
 	corelisters "k8s.io/client-go/listers/core/v1"
 	"k8s.io/klog/v2"
 
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/topology"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/topology"
 )
 
 // Webhook serves the pod mutating and PVC validating webhooks.
