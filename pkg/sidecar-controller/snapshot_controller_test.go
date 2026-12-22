@@ -14,12 +14,20 @@ limitations under the License.
 package sidecar_controller
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 
 	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
+	"github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/fake"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/tools/record"
 )
 
 var deletionPolicy = crdv1.VolumeSnapshotContentDelete
@@ -138,5 +146,151 @@ func TestShouldDelete(t *testing.T) {
 			t.Errorf("Got %t but expected %t for test: %s", result, test.expectedReturn, test.name)
 		}
 
+	}
+}
+
+func TestCreateErrorCode(t *testing.T) {
+	// createError mimics what createSnapshotWrapper returns for the error err
+	// returned by the snapshotter.
+	createError := func(err error) error {
+		return newCreateError(fmt.Errorf("failed to take snapshot of the volume vol-1: %q", err), err)
+	}
+	rpcError := func(err error) error {
+		return &utils.CreateRPCError{Err: err}
+	}
+	code := func(c string) *string {
+		return &c
+	}
+
+	tests := []struct {
+		name            string
+		err             error
+		expectedCode    *string
+		expectedMessage string
+	}{
+		{
+			name:            "final CSI error",
+			err:             createError(rpcError(status.Error(codes.InvalidArgument, "bad parameter"))),
+			expectedCode:    code("InvalidArgument"),
+			expectedMessage: `failed to take snapshot of the volume vol-1: "rpc error: code = InvalidArgument desc = bad parameter"`,
+		},
+		{
+			name:            "timeout",
+			err:             createError(rpcError(status.Error(codes.DeadlineExceeded, "context deadline exceeded"))),
+			expectedCode:    code("DeadlineExceeded"),
+			expectedMessage: `failed to take snapshot of the volume vol-1: "rpc error: code = DeadlineExceeded desc = context deadline exceeded"`,
+		},
+		{
+			name:            "wrapped create error keeps the code",
+			err:             fmt.Errorf("wrapped: %w", createError(rpcError(status.Error(codes.Aborted, "operation pending")))),
+			expectedCode:    code("Aborted"),
+			expectedMessage: `wrapped: failed to take snapshot of the volume vol-1: "rpc error: code = Aborted desc = operation pending"`,
+		},
+		{
+			name:            "non-gRPC error from the create RPC has no code",
+			err:             createError(rpcError(errors.New("connection not ready"))),
+			expectedMessage: `failed to take snapshot of the volume vol-1: "connection not ready"`,
+		},
+		{
+			// For example the driver name lookup failing before the RPC is
+			// sent. Its code says nothing about the outcome of the create call.
+			name:            "gRPC error from before the create RPC has no code",
+			err:             createError(status.Error(codes.Internal, "failed to get driver name")),
+			expectedMessage: `failed to take snapshot of the volume vol-1: "rpc error: code = Internal desc = failed to get driver name"`,
+		},
+		{
+			name:            "error unrelated to the CSI create call has no code",
+			err:             errors.New("failed to get input parameters"),
+			expectedMessage: "failed to get input parameters",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.err.Error(); got != test.expectedMessage {
+				t.Errorf("expected message %q, got %q", test.expectedMessage, got)
+			}
+			got := createErrorCode(test.err)
+			if !sameErrorCode(got, test.expectedCode) {
+				t.Errorf("expected error code %s, got %s", formatCode(test.expectedCode), formatCode(got))
+			}
+		})
+	}
+}
+
+func formatCode(c *string) string {
+	if c == nil {
+		return "<nil>"
+	}
+	return *c
+}
+
+func TestUpdateContentErrorStatusWithEvent(t *testing.T) {
+	deadlineExceeded := codes.DeadlineExceeded.String()
+	internal := codes.Internal.String()
+
+	content := newContent("content-1", "snapuid-1", "snap-1", "", classGold, "", "pv-handle-1", deletionPolicy, nil, nil, false, nil)
+	content.Status = nil
+	client := fake.NewSimpleClientset(content)
+	recorder := record.NewFakeRecorder(10)
+	ctrl := &csiSnapshotSideCarController{
+		clientset:     client,
+		contentStore:  cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc),
+		eventRecorder: recorder,
+	}
+
+	get := func() *crdv1.VolumeSnapshotContent {
+		t.Helper()
+		c, err := client.SnapshotV1().VolumeSnapshotContents().Get(context.Background(), content.Name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatalf("failed to get content: %v", err)
+		}
+		return c
+	}
+	update := func(c *crdv1.VolumeSnapshotContent, message string, code *string) *crdv1.VolumeSnapshotContent {
+		t.Helper()
+		if err := ctrl.updateContentErrorStatusWithEvent(c, v1.EventTypeWarning, "SnapshotCreationFailed", message, code); err != nil {
+			t.Fatalf("updateContentErrorStatusWithEvent failed: %v", err)
+		}
+		return get()
+	}
+	check := func(c *crdv1.VolumeSnapshotContent, message string, code *string) {
+		t.Helper()
+		if c.Status == nil || c.Status.Error == nil || c.Status.Error.Message == nil || *c.Status.Error.Message != message {
+			t.Fatalf("expected error message %q, got status %+v", message, c.Status)
+		}
+		if !sameErrorCode(c.Status.Error.ErrorCode, code) {
+			t.Errorf("expected error code %s, got %s", formatCode(code), formatCode(c.Status.Error.ErrorCode))
+		}
+	}
+
+	// The status is initialized with the error code.
+	updated := update(content, "timeout", &deadlineExceeded)
+	check(updated, "timeout", &deadlineExceeded)
+	events := len(recorder.Events)
+
+	// The same message and code is not written again.
+	updated = update(updated, "timeout", &deadlineExceeded)
+	if len(recorder.Events) != events {
+		t.Errorf("expected no new event for the same error, got %d events instead of %d", len(recorder.Events), events)
+	}
+
+	// The same message with a different code is written.
+	updated = update(updated, "timeout", &internal)
+	check(updated, "timeout", &internal)
+
+	// An error without a code clears the code.
+	updated = update(updated, "failed to get input parameters", nil)
+	check(updated, "failed to get input parameters", nil)
+}
+
+func TestUnwrapCreateRPCError(t *testing.T) {
+	inner := status.Error(codes.DeadlineExceeded, "timeout")
+	if got := unwrapCreateRPCError(&utils.CreateRPCError{Err: inner}); got != inner {
+		t.Errorf("expected the wrapped error to be returned, got %v", got)
+	}
+	plain := errors.New("plain")
+	if got := unwrapCreateRPCError(plain); got != plain {
+		t.Errorf("expected the error itself to be returned, got %v", got)
 	}
 }

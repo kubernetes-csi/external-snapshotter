@@ -315,6 +315,11 @@ func (in *VolumeSnapshotError) DeepCopyInto(out *VolumeSnapshotError) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.ErrorCode != nil {
+		in, out := &in.ErrorCode, &out.ErrorCode
+		*out = new(string)
+		**out = **in
+	}
 	return
 }
 
