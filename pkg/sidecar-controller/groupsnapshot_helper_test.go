@@ -3,6 +3,8 @@ package sidecar_controller
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,11 +69,12 @@ func TestDeleteCSIGroupSnapshotOperation(t *testing.T) {
 
 // fakeGroupSnapshotHandler implements Handler for group snapshot tests.
 type fakeGroupSnapshotHandler struct {
+	createGroupSnapshotResult func() (driverName, groupSnapshotID string, snapshots []*csi.Snapshot, timestamp time.Time, readyToUse bool, err error)
 	createGroupSnapshotErr    error
-	createGroupSnapshotResult func() (driverName, groupSnapshotID string, snapshots []*csi.Snapshot, creationTime time.Time, readyToUse bool, err error)
 	getGroupSnapshotStatusErr error
 	getGroupSnapshotStatus    func() (readyToUse bool, creationTime time.Time, err error)
 	deleteGroupSnapshotErr    error
+	deletedGroupSnapshotCalls [][]string
 }
 
 func (f *fakeGroupSnapshotHandler) CreateSnapshot(_ *v1.VolumeSnapshotContent, _, _ map[string]string, _ *csi.TopologyRequirement) (string, string, time.Time, int64, bool, []*csi.Topology, error) {
@@ -101,7 +104,8 @@ func (f *fakeGroupSnapshotHandler) GetGroupSnapshotStatus(_ *groupsnapshotv1.Vol
 	}
 	return true, time.Now(), nil
 }
-func (f *fakeGroupSnapshotHandler) DeleteGroupSnapshot(_ *groupsnapshotv1.VolumeGroupSnapshotContent, _ []string, _ map[string]string) error {
+func (f *fakeGroupSnapshotHandler) DeleteGroupSnapshot(_ *groupsnapshotv1.VolumeGroupSnapshotContent, snapshotIDs []string, _ map[string]string) error {
+	f.deletedGroupSnapshotCalls = append(f.deletedGroupSnapshotCalls, snapshotIDs)
 	return f.deleteGroupSnapshotErr
 }
 
@@ -533,4 +537,110 @@ func TestCreateGroupSnapshotNotReadyRequeues(t *testing.T) {
 	if !requeue {
 		t.Error("expected requeue when CreateGroupSnapshot succeeds with readyToUse=false")
 	}
+}
+
+// TestSyncGroupSnapshotContentDeleteWithoutMemberSnapshots verifies that deleting a
+// VolumeGroupSnapshotContent whose VolumeGroupSnapshotHandle is set but has no recorded
+// member snapshots proceeds to DeleteGroupSnapshot and removes the finalizer if the
+// driver succeeds, or surfaces the failure via an event and keeps the handle/finalizer.
+func TestSyncGroupSnapshotContentDeleteWithoutMemberSnapshots(t *testing.T) {
+	newIncompleteContent := func(name string) *groupsnapshotv1.VolumeGroupSnapshotContent {
+		content := newGroupSnapshotContent(
+			name, "uid", "snap", testNamespace,
+			"", "class-a", []string{"vol-1"},
+			v1.VolumeSnapshotContentDelete, nil, true, &timeNowMetav1,
+		)
+		ready := false
+		content.Status = &groupsnapshotv1.VolumeGroupSnapshotContentStatus{
+			VolumeGroupSnapshotHandle: ptrString("group-handle-empty"),
+			ReadyToUse:                &ready,
+		}
+		metav1.SetMetaDataAnnotation(&content.ObjectMeta, utils.AnnVolumeGroupSnapshotBeingDeleted, "yes")
+		return content
+	}
+
+	t.Run("driver tolerates empty snapshotIDs", func(t *testing.T) {
+		content := newIncompleteContent("delete-no-members-ok")
+		client := fake.NewSimpleClientset(content)
+		store := cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc)
+		_ = store.Add(content)
+		classIndexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+		_ = classIndexer.Add(newVolumeGroupSnapshotClass("class-a", mockDriverName))
+		fakeHandler := &fakeGroupSnapshotHandler{}
+		ctrl := &csiSnapshotSideCarController{
+			clientset:                 client,
+			groupSnapshotContentStore: store,
+			groupSnapshotClassLister:  groupsnapshotlisters.NewVolumeGroupSnapshotClassLister(classIndexer),
+			handler:                   fakeHandler,
+			eventRecorder:             record.NewFakeRecorder(10),
+		}
+
+		requeue, err := ctrl.syncGroupSnapshotContent(content)
+		if err != nil {
+			t.Fatalf("expected syncGroupSnapshotContent to succeed, got: %v", err)
+		}
+		if requeue {
+			t.Error("expected requeue=false after successful group snapshot deletion")
+		}
+		if len(fakeHandler.deletedGroupSnapshotCalls) != 1 || len(fakeHandler.deletedGroupSnapshotCalls[0]) != 0 {
+			t.Errorf("expected single DeleteGroupSnapshot call with empty snapshotIDs, got %v", fakeHandler.deletedGroupSnapshotCalls)
+		}
+
+		updated, getErr := client.GroupsnapshotV1().VolumeGroupSnapshotContents().Get(context.Background(), "delete-no-members-ok", metav1.GetOptions{})
+		if getErr != nil {
+			t.Fatalf("failed to get updated content: %v", getErr)
+		}
+		if updated.Status != nil && updated.Status.VolumeGroupSnapshotHandle != nil {
+			t.Errorf("expected VolumeGroupSnapshotHandle to be cleared, got %q", *updated.Status.VolumeGroupSnapshotHandle)
+		}
+		if slices.Contains(updated.ObjectMeta.Finalizers, utils.VolumeGroupSnapshotContentFinalizer) {
+			t.Error("expected VolumeGroupSnapshotContentFinalizer to be removed after deletion")
+		}
+	})
+
+	t.Run("driver rejects empty snapshotIDs and reports event", func(t *testing.T) {
+		content := newIncompleteContent("delete-no-members-err")
+		client := fake.NewSimpleClientset(content)
+		store := cache.NewStore(cache.DeletionHandlingMetaNamespaceKeyFunc)
+		_ = store.Add(content)
+		classIndexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+		_ = classIndexer.Add(newVolumeGroupSnapshotClass("class-a", mockDriverName))
+		recorder := record.NewFakeRecorder(10)
+		driverErr := status.Error(codes.InvalidArgument, "snapshot_ids must not be empty")
+		ctrl := &csiSnapshotSideCarController{
+			clientset:                 client,
+			groupSnapshotContentStore: store,
+			groupSnapshotClassLister:  groupsnapshotlisters.NewVolumeGroupSnapshotClassLister(classIndexer),
+			handler:                   &fakeGroupSnapshotHandler{deleteGroupSnapshotErr: driverErr},
+			eventRecorder:             recorder,
+		}
+
+		requeue, err := ctrl.syncGroupSnapshotContent(content)
+		if err == nil || !strings.Contains(err.Error(), "snapshot_ids must not be empty") {
+			t.Fatalf("expected driver error to propagate, got: %v", err)
+		}
+		if !requeue {
+			t.Error("expected requeue=true when driver rejects deletion")
+		}
+
+		select {
+		case event := <-recorder.Events:
+			if !strings.Contains(event, "GroupSnapshotDeleteError") || !strings.Contains(event, "snapshot_ids must not be empty") {
+				t.Errorf("unexpected event recorded: %q", event)
+			}
+		default:
+			t.Fatal("expected a Warning GroupSnapshotDeleteError event to be recorded")
+		}
+
+		updated, getErr := client.GroupsnapshotV1().VolumeGroupSnapshotContents().Get(context.Background(), "delete-no-members-err", metav1.GetOptions{})
+		if getErr != nil {
+			t.Fatalf("failed to get content: %v", getErr)
+		}
+		if updated.Status == nil || updated.Status.VolumeGroupSnapshotHandle == nil {
+			t.Error("expected VolumeGroupSnapshotHandle to remain set after failed deletion")
+		}
+		if !slices.Contains(updated.ObjectMeta.Finalizers, utils.VolumeGroupSnapshotContentFinalizer) {
+			t.Error("expected VolumeGroupSnapshotContentFinalizer to remain after failed deletion")
+		}
+	})
 }
