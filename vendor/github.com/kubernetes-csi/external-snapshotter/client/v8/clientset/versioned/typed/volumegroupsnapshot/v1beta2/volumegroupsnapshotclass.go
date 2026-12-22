@@ -40,6 +40,7 @@ type VolumeGroupSnapshotClassInterface interface {
 	Create(ctx context.Context, volumeGroupSnapshotClass *volumegroupsnapshotv1beta2.VolumeGroupSnapshotClass, opts v1.CreateOptions) (*volumegroupsnapshotv1beta2.VolumeGroupSnapshotClass, error)
 	Update(ctx context.Context, volumeGroupSnapshotClass *volumegroupsnapshotv1beta2.VolumeGroupSnapshotClass, opts v1.UpdateOptions) (*volumegroupsnapshotv1beta2.VolumeGroupSnapshotClass, error)
 	Delete(ctx context.Context, name string, opts v1.DeleteOptions) error
+	DeleteWithResult(ctx context.Context, name string, opts v1.DeleteOptions) (v1.APIResult, error)
 	DeleteCollection(ctx context.Context, opts v1.DeleteOptions, listOpts v1.ListOptions) error
 	Get(ctx context.Context, name string, opts v1.GetOptions) (*volumegroupsnapshotv1beta2.VolumeGroupSnapshotClass, error)
 	List(ctx context.Context, opts v1.ListOptions) (*volumegroupsnapshotv1beta2.VolumeGroupSnapshotClassList, error)

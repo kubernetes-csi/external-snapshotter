@@ -24,11 +24,11 @@ import (
 
 // Interface provides access to all the informers in this group version.
 type Interface interface {
-	// VolumeGroupSnapshots returns a VolumeGroupSnapshotInformer.
+	// VolumeGroupSnapshots returns a TypedVolumeGroupSnapshotInformer.
 	VolumeGroupSnapshots() TypedVolumeGroupSnapshotInformer
-	// VolumeGroupSnapshotClasses returns a VolumeGroupSnapshotClassInformer.
+	// VolumeGroupSnapshotClasses returns a TypedVolumeGroupSnapshotClassInformer.
 	VolumeGroupSnapshotClasses() TypedVolumeGroupSnapshotClassInformer
-	// VolumeGroupSnapshotContents returns a VolumeGroupSnapshotContentInformer.
+	// VolumeGroupSnapshotContents returns a TypedVolumeGroupSnapshotContentInformer.
 	VolumeGroupSnapshotContents() TypedVolumeGroupSnapshotContentInformer
 }
 

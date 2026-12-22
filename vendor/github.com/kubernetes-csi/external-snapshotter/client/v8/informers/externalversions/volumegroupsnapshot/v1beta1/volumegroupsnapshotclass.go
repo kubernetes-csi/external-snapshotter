@@ -115,7 +115,7 @@ func NewVolumeGroupSnapshotClassInformerWithOptions(client versioned.Interface, 
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
 func NewTypedVolumeGroupSnapshotClassInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) VolumeGroupSnapshotClassIndexInformer {
-	gvr := schema.GroupVersionResource{Group: "groupsnapshot.storage.k8s.io", Version: "v1beta1", Resource: "volumegroupsnapshotclasss"}
+	gvr := schema.GroupVersionResource{Group: "groupsnapshot.storage.k8s.io", Version: "v1beta1", Resource: "volumegroupsnapshotclasses"}
 	identifier := options.InformerName.WithResource(gvr)
 	tweakListOptions := options.TweakListOptions
 	return cache.NewTypedSharedIndexInformer[*apisvolumegroupsnapshotv1beta1.VolumeGroupSnapshotClass](cache.NewSharedIndexInformerWithOptions(

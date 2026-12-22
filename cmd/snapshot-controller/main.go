@@ -39,7 +39,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
-	server "k8s.io/apiserver/pkg/server"
+	"k8s.io/apiserver/pkg/server/signals"
 
 	klog "k8s.io/klog/v2"
 
@@ -301,7 +301,7 @@ func main() {
 		ctx, terminate = context.WithCancel(ctx)
 		var cancelControllerCtx context.CancelFunc
 		controllerCtx, cancelControllerCtx = context.WithCancel(ctx)
-		shutdownHandler = server.SetupSignalHandler()
+		shutdownHandler = signals.SetupSignalHandler()
 
 		defer terminate()
 
