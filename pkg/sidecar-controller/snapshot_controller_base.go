@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/kubernetes-csi/csi-lib-utils/secretcache"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/group_snapshotter"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/features"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/group_snapshotter"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -38,15 +38,15 @@ import (
 	"k8s.io/client-go/util/workqueue"
 	klog "k8s.io/klog/v2"
 
-	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1"
-	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
-	clientset "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned"
-	groupsnapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumegroupsnapshot/v1"
-	snapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumesnapshot/v1"
-	groupsnapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v8/listers/volumegroupsnapshot/v1"
-	snapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v8/listers/volumesnapshot/v1"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/snapshotter"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1"
+	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumesnapshot/v1"
+	clientset "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned"
+	groupsnapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumegroupsnapshot/v1"
+	snapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumesnapshot/v1"
+	groupsnapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v9/listers/volumegroupsnapshot/v1"
+	snapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v9/listers/volumesnapshot/v1"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/snapshotter"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/utils"
 )
 
 type csiSnapshotSideCarController struct {

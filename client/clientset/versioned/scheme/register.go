@@ -19,10 +19,10 @@ limitations under the License.
 package scheme
 
 import (
-	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1"
-	groupsnapshotv1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1beta1"
-	groupsnapshotv1beta2 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1beta2"
-	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
+	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1"
+	groupsnapshotv1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1beta1"
+	groupsnapshotv1beta2 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1beta2"
+	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumesnapshot/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"

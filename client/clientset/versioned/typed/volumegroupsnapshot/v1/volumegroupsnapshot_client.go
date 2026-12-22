@@ -21,8 +21,8 @@ package v1
 import (
 	http "net/http"
 
-	volumegroupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1"
-	scheme "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/scheme"
+	volumegroupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1"
+	scheme "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned/scheme"
 	rest "k8s.io/client-go/rest"
 )
 

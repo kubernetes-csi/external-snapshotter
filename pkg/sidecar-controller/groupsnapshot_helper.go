@@ -31,9 +31,9 @@ import (
 	"k8s.io/client-go/tools/cache"
 	klog "k8s.io/klog/v2"
 
-	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1"
-	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumegroupsnapshot/v1"
+	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumesnapshot/v1"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/utils"
 )
 
 // snapshotContentNameVolumeHandlePair represent the link between a VolumeSnapshotContent and

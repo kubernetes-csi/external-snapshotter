@@ -32,8 +32,8 @@ import (
 
 	"github.com/kubernetes-csi/csi-lib-utils/leaderelection"
 	"github.com/kubernetes-csi/csi-lib-utils/standardflags"
-	clientset "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned"
-	snapinformers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions"
+	clientset "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned"
+	snapinformers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -49,11 +49,11 @@ import (
 	logsapi "k8s.io/component-base/logs/api/v1"
 	"k8s.io/klog/v2"
 
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/topology"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/topologycontroller"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/topologywebhook"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/webhook"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/features"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/topology"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/topologycontroller"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/topologywebhook"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/webhook"
 )
 
 var (

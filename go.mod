@@ -1,4 +1,4 @@
-module github.com/kubernetes-csi/external-snapshotter/v8
+module github.com/kubernetes-csi/external-snapshotter/v9
 
 go 1.27.0
 
@@ -11,7 +11,7 @@ require (
 	github.com/google/go-cmp v0.7.0
 	github.com/kubernetes-csi/csi-lib-utils v0.26.0-beta.1
 	github.com/kubernetes-csi/csi-test/v5 v5.6.0
-	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.6.0
+	github.com/kubernetes-csi/external-snapshotter/client/v9 v9.0.0
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
@@ -83,4 +83,4 @@ require (
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 )
 
-replace github.com/kubernetes-csi/external-snapshotter/client/v8 => ./client
+replace github.com/kubernetes-csi/external-snapshotter/client/v9 => ./client

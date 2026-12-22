@@ -1,4 +1,4 @@
-module github.com/kubernetes-csi/external-snapshotter/client/v8
+module github.com/kubernetes-csi/external-snapshotter/client/v9
 
 go 1.27.0
 

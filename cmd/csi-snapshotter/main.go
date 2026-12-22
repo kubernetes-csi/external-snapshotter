@@ -50,9 +50,9 @@ import (
 	csirpc "github.com/kubernetes-csi/csi-lib-utils/rpc"
 	"github.com/kubernetes-csi/csi-lib-utils/secretcache"
 	"github.com/kubernetes-csi/csi-lib-utils/standardflags"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/features"
-	controller "github.com/kubernetes-csi/external-snapshotter/v8/pkg/sidecar-controller"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/snapshotter"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/features"
+	controller "github.com/kubernetes-csi/external-snapshotter/v9/pkg/sidecar-controller"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/snapshotter"
 	utilflag "k8s.io/component-base/cli/flag"
 	"k8s.io/component-base/featuregate"
 	"k8s.io/component-base/logs"
@@ -62,12 +62,12 @@ import (
 	_ "k8s.io/component-base/metrics/prometheus/clientgo/leaderelection" // register leader election in the default legacy registry
 	_ "k8s.io/component-base/metrics/prometheus/workqueue"               // register work queues in the default legacy registry
 
-	clientset "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned"
-	snapshotscheme "github.com/kubernetes-csi/external-snapshotter/client/v8/clientset/versioned/scheme"
-	informers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions"
-	groupsnapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v8/informers/externalversions/volumegroupsnapshot/v1"
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/group_snapshotter"
-	utils "github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	clientset "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned"
+	snapshotscheme "github.com/kubernetes-csi/external-snapshotter/client/v9/clientset/versioned/scheme"
+	informers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions"
+	groupsnapshotinformers "github.com/kubernetes-csi/external-snapshotter/client/v9/informers/externalversions/volumegroupsnapshot/v1"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/group_snapshotter"
+	utils "github.com/kubernetes-csi/external-snapshotter/v9/pkg/utils"
 )
 
 const (

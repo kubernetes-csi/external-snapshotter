@@ -22,14 +22,14 @@ import (
 	"context"
 	"fmt"
 
-	snapv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
-	snapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v8/listers/volumesnapshot/v1"
+	snapv1 "github.com/kubernetes-csi/external-snapshotter/client/v9/apis/volumesnapshot/v1"
+	snapshotlisters "github.com/kubernetes-csi/external-snapshotter/client/v9/listers/volumesnapshot/v1"
 	v1 "k8s.io/api/core/v1"
 	corelisters "k8s.io/client-go/listers/core/v1"
 	storagelisters "k8s.io/client-go/listers/storage/v1"
 	"k8s.io/component-helpers/storage/ephemeral"
 
-	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
+	"github.com/kubernetes-csi/external-snapshotter/v9/pkg/utils"
 )
 
 const (
