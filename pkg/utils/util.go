@@ -146,6 +146,11 @@ const (
 	AnnDeletionGroupSecretRefName      = "groupsnapshot.storage.kubernetes.io/deletion-secret-name"
 	AnnDeletionGroupSecretRefNamespace = "groupsnapshot.storage.kubernetes.io/deletion-secret-namespace"
 
+	// Annotation for secret name and namespace on group snapshot content used at
+	// GetVolumeGroupSnapshot status check time when no VolumeGroupSnapshotClass is set.
+	AnnGetGroupSecretRefName      = "groupsnapshot.storage.kubernetes.io/get-secret-name"
+	AnnGetGroupSecretRefNamespace = "groupsnapshot.storage.kubernetes.io/get-secret-namespace"
+
 	// VolumeGroupSnapshotHandleAnnotation is applied to VolumeSnapshotContents that are member
 	// of a VolumeGroupSnapshotContent, and indicates the handle of the latter.
 	//
