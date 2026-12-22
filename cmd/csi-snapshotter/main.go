@@ -191,7 +191,10 @@ func main() {
 	}
 
 	// Connect to CSI.
-	metricsManager := metrics.NewCSIMetricsManager("" /* driverName */)
+	metricsManager := metrics.NewCSIMetricsManagerWithOptions("", /* driverName */
+		// Will be provided via the default gatherer.
+		metrics.WithProcessStartTime(false),
+	)
 	ctx := context.Background()
 	csiConn, err := connection.Connect(
 		ctx,
