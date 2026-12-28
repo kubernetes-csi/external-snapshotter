@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/utilities"
 	"google.golang.org/grpc/grpclog"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -23,7 +23,34 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
-var valuesKeyRegexp = regexp.MustCompile(`^(.*)\[(.*)\]$`)
+// splitMapKey splits a query parameter name of the form "field[key]" into the part before the
+// bracket and the key inside it, reporting whether the name has that shape at all.
+//
+// This replaces a FindStringSubmatch against `^(.*)\[(.*)\]$`, which ran for every query
+// parameter and cost two allocations each -- the submatch slice and the backtracker's state --
+// to answer a question that is two index operations. The returned strings are slices of the
+// caller's key, so nothing is copied; the caller rebuilds "[key]" as key[len(prefix):] rather
+// than concatenating it back together.
+//
+// The regexp is matched exactly, including two details worth spelling out:
+//
+//   - The first group is greedy, so the bracket that counts is the last one before the final
+//     "]". "a[b]c]" splits into "a" and "b]c", which is what LastIndexByte over everything but
+//     the final byte finds.
+//   - Go's regexp does not let "." match a newline and anchors ^ and $ at the ends of the text,
+//     so a key containing a newline could never match the pattern no matter where the brackets
+//     sat. The explicit newline check keeps that, rather than quietly starting to treat
+//     "a\n[b]" as a map key.
+func splitMapKey(key string) (prefix, inner string, ok bool) {
+	if len(key) < 2 || key[len(key)-1] != ']' || strings.IndexByte(key, '\n') >= 0 {
+		return "", "", false
+	}
+	open := strings.LastIndexByte(key[:len(key)-1], '[')
+	if open < 0 {
+		return "", "", false
+	}
+	return key[:open], key[open+1 : len(key)-1], true
+}
 
 var currentQueryParser QueryParameterParser = &DefaultQueryParser{}
 
@@ -53,15 +80,16 @@ func (*DefaultQueryParser) Parse(msg proto.Message, values url.Values, filter *u
 	// second key for a field, the way protojson refuses a duplicate field in a
 	// body, instead of letting map iteration order pick the value that survives.
 	seen := make(map[string]struct{}, len(values))
+	var one [1]string
 	for key, values := range values {
 		fieldKey, mapKey := key, ""
-		if match := valuesKeyRegexp.FindStringSubmatch(key); len(match) == 3 {
-			fieldKey, mapKey = match[1], "["+match[2]+"]"
-			values = append([]string{match[2]}, values...)
+		if prefix, inner, ok := splitMapKey(key); ok {
+			fieldKey, mapKey = prefix, key[len(prefix):]
+			values = append([]string{inner}, values...)
 		}
 
 		msgValue := msg.ProtoReflect()
-		fieldPath := normalizeFieldPath(msgValue, strings.Split(fieldKey, "."))
+		fieldPath := normalizeFieldPath(msgValue, splitFieldPath(fieldKey, &one))
 		if filter.HasCommonPrefix(fieldPath) || containsFilteredField(filter, fieldPath) {
 			continue
 		}
@@ -75,6 +103,16 @@ func (*DefaultQueryParser) Parse(msg proto.Message, values url.Values, filter *u
 		}
 	}
 	return nil
+}
+
+// splitFieldPath splits key at each ".". A key without a "." is returned in
+// one, which saves an allocation for the most common keys.
+func splitFieldPath(key string, one *[1]string) []string {
+	if strings.IndexByte(key, '.') < 0 {
+		one[0] = key
+		return one[:]
+	}
+	return strings.Split(key, ".")
 }
 
 // containsFilteredField reports whether fieldPath names a field that contains
@@ -109,7 +147,9 @@ func PopulateFieldFromPath(msg proto.Message, fieldPathString string, value stri
 }
 
 func normalizeFieldPath(msgValue protoreflect.Message, fieldPath []string) []string {
-	newFieldPath := make([]string, 0, len(fieldPath))
+	// newFieldPath stays nil while every element is already a proto name, so
+	// the common case returns fieldPath without a copy.
+	var newFieldPath []string
 	for i, fieldName := range fieldPath {
 		fields := msgValue.Descriptor().Fields()
 		fieldDesc := fields.ByTextName(fieldName)
@@ -121,7 +161,13 @@ func normalizeFieldPath(msgValue protoreflect.Message, fieldPath []string) []str
 			return fieldPath
 		}
 
-		newFieldPath = append(newFieldPath, string(fieldDesc.Name()))
+		if name := string(fieldDesc.Name()); newFieldPath != nil {
+			newFieldPath = append(newFieldPath, name)
+		} else if name != fieldName {
+			newFieldPath = make([]string, i, len(fieldPath))
+			copy(newFieldPath, fieldPath)
+			newFieldPath = append(newFieldPath, name)
+		}
 
 		// If this is the last element, we're done
 		if i == len(fieldPath)-1 {
@@ -137,6 +183,9 @@ func normalizeFieldPath(msgValue protoreflect.Message, fieldPath []string) []str
 		msgValue = msgValue.Get(fieldDesc).Message()
 	}
 
+	if newFieldPath == nil {
+		return fieldPath
+	}
 	return newFieldPath
 }
 
@@ -183,15 +232,23 @@ func populateFieldValueFromPath(msgValue protoreflect.Message, fieldPath []strin
 			return fmt.Errorf("invalid path: %q is not a message", fieldName)
 		}
 
+		if i >= protowire.DefaultRecursionLimit {
+			return fmt.Errorf("invalid path: nested deeper than %d messages", protowire.DefaultRecursionLimit)
+		}
+
 		// Get the nested message
 		msgValue = msgValue.Mutable(fieldDescriptor).Message()
 	}
 
-	// A key using the map syntax (field[key]=value) must name a map field.
+	// A key using the map syntax (field[key]=value) must name a map field,
+	// or a repeated field of key/value messages laid out like map entries.
 	// Otherwise the bracket content would be bound as if it were a regular
 	// value: appended as a phantom element of a repeated field, or counted
 	// as a second value for a singular one.
 	if hasMapKey && !fieldDescriptor.IsMap() {
+		if isKeyValueList(fieldDescriptor) {
+			return populateKeyValueListField(fieldDescriptor, msgValue.Mutable(fieldDescriptor).List(), values)
+		}
 		return fmt.Errorf("field %q is not a map", fieldDescriptor.FullName().Name())
 	}
 
@@ -236,9 +293,16 @@ func populateMapField(fieldDescriptor protoreflect.FieldDescriptor, mp protorefl
 		return fmt.Errorf("more than one value provided for key %q in map %q", values[0], fieldDescriptor.FullName())
 	}
 
-	key, err := parseField(fieldDescriptor.MapKey(), values[0])
+	key, err := parseMapKey(fieldDescriptor.MapKey(), values[0])
 	if err != nil {
 		return fmt.Errorf("parsing map key %q: %w", fieldDescriptor.FullName().Name(), err)
+	}
+	// Parse refuses a field named twice, but one map entry can be named by
+	// several keys: "m[k]=v" and "m=k&m=v", or "m[1]" and "m[01]" for an
+	// integer key. Refuse the second, as protojson does for a body, rather
+	// than letting the order Parse visits the keys in pick the value.
+	if mp.Has(key.MapKey()) {
+		return fmt.Errorf("duplicate key %q in map %q", key.MapKey().String(), fieldDescriptor.FullName())
 	}
 
 	value, err := parseField(fieldDescriptor.MapValue(), values[1])
@@ -249,6 +313,91 @@ func populateMapField(fieldDescriptor protoreflect.FieldDescriptor, mp protorefl
 	mp.Set(key.MapKey(), value)
 
 	return nil
+}
+
+// isKeyValueList reports whether fieldDescriptor is a repeated message field
+// whose message has exactly a singular "key" and a singular "value" field.
+// Such a field is shaped like a map entry list, but can hold more than one
+// value for a key.
+func isKeyValueList(fieldDescriptor protoreflect.FieldDescriptor) bool {
+	if !fieldDescriptor.IsList() || fieldDescriptor.Message() == nil {
+		return false
+	}
+	fields := fieldDescriptor.Message().Fields()
+	if fields.Len() != 2 {
+		return false
+	}
+	key, value := fields.ByName("key"), fields.ByName("value")
+	return key != nil && key.Cardinality() != protoreflect.Repeated &&
+		value != nil && value.Cardinality() != protoreflect.Repeated
+}
+
+// populateKeyValueListField appends one key/value message to list for each of
+// values[1:], all with the key values[0].
+func populateKeyValueListField(fieldDescriptor protoreflect.FieldDescriptor, list protoreflect.List, values []string) error {
+	fields := fieldDescriptor.Message().Fields()
+	keyField, valueField := fields.ByName("key"), fields.ByName("value")
+
+	key, err := parseField(keyField, values[0])
+	if err != nil {
+		return fmt.Errorf("parsing map key %q: %w", fieldDescriptor.FullName().Name(), err)
+	}
+
+	for _, value := range values[1:] {
+		v, err := parseField(valueField, value)
+		if err != nil {
+			return fmt.Errorf("parsing map value %q: %w", fieldDescriptor.FullName().Name(), err)
+		}
+		entry := list.NewElement()
+		entry.Message().Set(keyField, key)
+		entry.Message().Set(valueField, v)
+		list.Append(entry)
+	}
+
+	return nil
+}
+
+// parseMapKey parses a map key the way the proto3 JSON mapping does.
+//
+// An integer map key is not a JSON number: it is a JSON object member name, and
+// protojson reads it with strconv.ParseInt or strconv.ParseUint directly rather
+// than through the number grammar (see unmarshalMapKey in
+// google.golang.org/protobuf/encoding/protojson). So where an integer *value*
+// may be spelled "1e2" or "5.0" but not "+1" or "010", an integer *key* is the
+// other way round. Keep a key named in a query parameter in step with the same
+// key in a request body by parsing it the same way.
+//
+// Only integer keys differ; every other kind of key parses as an ordinary
+// field.
+func parseMapKey(fieldDescriptor protoreflect.FieldDescriptor, value string) (protoreflect.Value, error) {
+	switch fieldDescriptor.Kind() {
+	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
+		v, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			return protoreflect.Value{}, err
+		}
+		return protoreflect.ValueOfInt32(int32(v)), nil
+	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
+		v, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return protoreflect.Value{}, err
+		}
+		return protoreflect.ValueOfInt64(v), nil
+	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
+		v, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			return protoreflect.Value{}, err
+		}
+		return protoreflect.ValueOfUint32(uint32(v)), nil
+	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
+		v, err := strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			return protoreflect.Value{}, err
+		}
+		return protoreflect.ValueOfUint64(v), nil
+	default:
+		return parseField(fieldDescriptor, value)
+	}
 }
 
 func parseField(fieldDescriptor protoreflect.FieldDescriptor, value string) (protoreflect.Value, error) {
@@ -270,36 +419,42 @@ func parseField(fieldDescriptor protoreflect.FieldDescriptor, value string) (pro
 		// Look for enum by name
 		v := enum.Descriptor().Values().ByName(protoreflect.Name(value))
 		if v == nil {
-			i, err := strconv.ParseInt(value, 10, 32)
+			i, err := parseInt(value, 32)
 			if err != nil {
 				return protoreflect.Value{}, fmt.Errorf("%q is not a valid value", value)
 			}
 			// Look for enum by number
 			if v = enum.Descriptor().Values().ByNumber(protoreflect.EnumNumber(i)); v == nil {
+				// A proto3 enum is open: numeric values unknown to this
+				// descriptor are still valid and must be preserved, the way
+				// protojson accepts them. Closed (proto2) enums reject them.
+				if !fieldDescriptor.Enum().IsClosed() {
+					return protoreflect.ValueOfEnum(protoreflect.EnumNumber(i)), nil
+				}
 				return protoreflect.Value{}, fmt.Errorf("%q is not a valid value", value)
 			}
 		}
 		return protoreflect.ValueOfEnum(v.Number()), nil
 	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
-		v, err := strconv.ParseInt(value, 10, 32)
+		v, err := parseInt(value, 32)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
 		return protoreflect.ValueOfInt32(int32(v)), nil
 	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-		v, err := strconv.ParseInt(value, 10, 64)
+		v, err := parseInt(value, 64)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
 		return protoreflect.ValueOfInt64(v), nil
 	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
-		v, err := strconv.ParseUint(value, 10, 32)
+		v, err := parseUint(value, 32)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
 		return protoreflect.ValueOfUint32(uint32(v)), nil
 	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		v, err := strconv.ParseUint(value, 10, 64)
+		v, err := parseUint(value, 64)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
@@ -331,6 +486,29 @@ func parseField(fieldDescriptor protoreflect.FieldDescriptor, value string) (pro
 	}
 }
 
+// fieldMaskPathToSnakeCase converts a single google.protobuf.FieldMask path
+// from the camelCase form used in JSON to the snake_case form in which
+// FieldMask paths are stored, mirroring how protojson decodes a FieldMask
+// (see strs.JSONSnakeCase in google.golang.org/protobuf). Query parameters
+// are not protojson input, so paths that are already in snake_case are
+// returned unchanged.
+func fieldMaskPathToSnakeCase(path string) string {
+	if !strings.ContainsAny(path, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		return path
+	}
+	var b strings.Builder
+	b.Grow(len(path))
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if 'A' <= c && c <= 'Z' {
+			b.WriteByte('_')
+			c += 'a' - 'A'
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
 func parseMessage(msgDescriptor protoreflect.MessageDescriptor, value string) (protoreflect.Value, error) {
 	var msg proto.Message
 	switch msgDescriptor.FullName() {
@@ -347,7 +525,16 @@ func parseMessage(msgDescriptor protoreflect.MessageDescriptor, value string) (p
 	case "google.protobuf.Duration":
 		d, err := time.ParseDuration(value)
 		if err != nil {
-			return protoreflect.Value{}, err
+			// time.Duration only covers about +-292 years, but a Duration may
+			// span +-10000 years, and protojson (which encodes the responses)
+			// writes such values as e.g. "315576000000s". Fall back to the
+			// protojson form so those values can be sent back as well.
+			var pd durationpb.Duration
+			if protojson.Unmarshal([]byte(strconv.Quote(value)), &pd) != nil {
+				return protoreflect.Value{}, err
+			}
+			msg = &pd
+			break
 		}
 		msg = durationpb.New(d)
 	case "google.protobuf.DoubleValue":
@@ -363,25 +550,25 @@ func parseMessage(msgDescriptor protoreflect.MessageDescriptor, value string) (p
 		}
 		msg = wrapperspb.Float(float32(v))
 	case "google.protobuf.Int64Value":
-		v, err := strconv.ParseInt(value, 10, 64)
+		v, err := parseInt(value, 64)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
 		msg = wrapperspb.Int64(v)
 	case "google.protobuf.Int32Value":
-		v, err := strconv.ParseInt(value, 10, 32)
+		v, err := parseInt(value, 32)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
 		msg = wrapperspb.Int32(int32(v))
 	case "google.protobuf.UInt64Value":
-		v, err := strconv.ParseUint(value, 10, 64)
+		v, err := parseUint(value, 64)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
 		msg = wrapperspb.UInt64(v)
 	case "google.protobuf.UInt32Value":
-		v, err := strconv.ParseUint(value, 10, 32)
+		v, err := parseUint(value, 32)
 		if err != nil {
 			return protoreflect.Value{}, err
 		}
@@ -403,7 +590,9 @@ func parseMessage(msgDescriptor protoreflect.MessageDescriptor, value string) (p
 	case "google.protobuf.FieldMask":
 		fm := &field_mask.FieldMask{}
 		if value != "" {
-			fm.Paths = append(fm.Paths, strings.Split(value, ",")...)
+			for _, path := range strings.Split(value, ",") {
+				fm.Paths = append(fm.Paths, fieldMaskPathToSnakeCase(path))
+			}
 		}
 		msg = fm
 	case "google.protobuf.Value":

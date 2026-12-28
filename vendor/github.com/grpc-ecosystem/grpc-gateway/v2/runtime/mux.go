@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"mime"
 	"net/http"
 	"net/textproto"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/internal/httprule"
 	"google.golang.org/grpc"
@@ -79,6 +79,9 @@ type ServeMux struct {
 	writeContentLength        bool
 	disableChunkedEncoding    bool
 	strictDeepWildcard        bool
+	// defaultContextTimeout overrides DefaultContextTimeout for requests
+	// handled by this mux when set; nil keeps the global fallback.
+	defaultContextTimeout *time.Duration
 }
 
 // ServeMuxOption is an option that can be given to a ServeMux on construction.
@@ -154,6 +157,25 @@ func WithStrictDeepWildcardMatching() ServeMuxOption {
 	}
 }
 
+// WithDefaultContextTimeout sets the default timeout for gRPC calls made by
+// this ServeMux when the request has no Grpc-Timeout header. It overrides the
+// package-level DefaultContextTimeout for the mux only.
+//
+// Leaving the option unset keeps the existing behavior: the global
+// DefaultContextTimeout applies and is read at request time, so changing it
+// later still affects the mux. An explicit duration of 0 disables the default
+// timeout for this mux. A negative duration is rejected at construct time,
+// like other invalid runtime configuration. A Grpc-Timeout header keeps
+// taking precedence over the selected default.
+func WithDefaultContextTimeout(d time.Duration) ServeMuxOption {
+	if d < 0 {
+		panic(fmt.Sprintf("runtime: invalid default context timeout %v; must not be negative", d))
+	}
+	return func(mux *ServeMux) {
+		mux.defaultContextTimeout = &d
+	}
+}
+
 // SetQueryParameterParser sets the query parameter parser, used to populate message from query parameters.
 // Configuring this will mean the generated OpenAPI output is no longer correct, and it should be
 // done with careful consideration.
@@ -212,11 +234,11 @@ func WithLegacyHeaderMatching() ServeMuxOption {
 }
 
 func defaultOutgoingHeaderMatcher(key string) (string, bool) {
-	return fmt.Sprintf("%s%s", MetadataHeaderPrefix, key), true
+	return MetadataHeaderPrefix + key, true
 }
 
 func defaultOutgoingTrailerMatcher(key string) (string, bool) {
-	return fmt.Sprintf("%s%s", MetadataTrailerPrefix, key), true
+	return MetadataTrailerPrefix + key, true
 }
 
 // WithIncomingHeaderMatcher returns a ServeMuxOption representing a headerMatcher for incoming request to gateway.
@@ -489,7 +511,9 @@ func (s *ServeMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if override := r.Header.Get("X-HTTP-Method-Override"); override != "" && !s.disableHTTPMethodOverride && s.isPathLengthFallback(r) {
+	// "X-Http-Method-Override" is the canonical spelling; Header.Get allocates a
+	// canonicalised copy of any other, and this lookup happens on every request.
+	if override := r.Header.Get("X-Http-Method-Override"); override != "" && !s.disableHTTPMethodOverride && s.isPathLengthFallback(r) {
 		if err := r.ParseForm(); err != nil {
 			_, outboundMarshaler := MarshalerForRequest(s, r)
 			sterr := status.Error(codes.InvalidArgument, err.Error())
@@ -549,6 +573,14 @@ func (s *ServeMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		pathParams, err := h.pat.matchAndEscape(comps, verb, unescapingMode, s.strictDeepWildcard)
 		if err != nil {
+			// ErrNotMatch is returned once for every registered pattern the request does not
+			// match, so it is by far the most common error reaching this branch. Checking it
+			// first keeps errors.As off that path: its target parameter is an any, so &mse is
+			// boxed onto the heap on every call -- one allocation per route a request did not
+			// match, which grows with the number of registered routes.
+			if errors.Is(err, ErrNotMatch) {
+				continue
+			}
 			var mse MalformedSequenceError
 			if ok := errors.As(err, &mse); ok {
 				_, outboundMarshaler := MarshalerForRequest(s, r)
@@ -646,9 +678,12 @@ func (s *ServeMux) GetForwardResponseOptions() []func(context.Context, http.Resp
 }
 
 func (s *ServeMux) isPathLengthFallback(r *http.Request) bool {
+	if s.disablePathLengthFallback || r.Method != http.MethodPost {
+		return false
+	}
 	// Like net/http's ParseForm, ignore parameters such as charset.
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	return !s.disablePathLengthFallback && r.Method == "POST" && err == nil && mediaType == "application/x-www-form-urlencoded"
+	mediaType, err := parseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && mediaType == "application/x-www-form-urlencoded"
 }
 
 type handler struct {
