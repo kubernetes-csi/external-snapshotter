@@ -651,3 +651,69 @@ func TestShouldEnqueueGroupContentChange(t *testing.T) {
 		})
 	}
 }
+
+func TestIsSnapshotDeletionCandidate(t *testing.T) {
+	now := metav1.Now()
+	testcases := []struct {
+		name     string
+		snapshot *crdv1.VolumeSnapshot
+		expected bool
+	}{
+		{
+			name: "no deletion timestamp with in-group finalizer",
+			snapshot: &crdv1.VolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					Finalizers: []string{VolumeSnapshotInGroupFinalizer},
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "deletion timestamp with only in-group finalizer",
+			snapshot: &crdv1.VolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					DeletionTimestamp: &now,
+					Finalizers:        []string{VolumeSnapshotInGroupFinalizer},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "deletion timestamp with only as-source finalizer",
+			snapshot: &crdv1.VolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					DeletionTimestamp: &now,
+					Finalizers:        []string{VolumeSnapshotAsSourceFinalizer},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "deletion timestamp with only bound finalizer",
+			snapshot: &crdv1.VolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					DeletionTimestamp: &now,
+					Finalizers:        []string{VolumeSnapshotBoundFinalizer},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "deletion timestamp with no recognized finalizer",
+			snapshot: &crdv1.VolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					DeletionTimestamp: &now,
+					Finalizers:        []string{"example.com/other"},
+				},
+			},
+			expected: false,
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsSnapshotDeletionCandidate(tc.snapshot); got != tc.expected {
+				t.Fatalf("IsSnapshotDeletionCandidate() = %v, want %v", got, tc.expected)
+			}
+		})
+	}
+}

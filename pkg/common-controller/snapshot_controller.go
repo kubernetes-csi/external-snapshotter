@@ -292,9 +292,18 @@ func (ctrl *csiSnapshotCommonController) checkandRemoveSnapshotFinalizersAndChec
 	}
 
 	removeGroupFinalizer := false
+	var groupSnapshotName string
+	if snapshot.Status != nil && snapshot.Status.VolumeGroupSnapshotName != nil && *snapshot.Status.VolumeGroupSnapshotName != "" {
+		groupSnapshotName = *snapshot.Status.VolumeGroupSnapshotName
+	} else {
+		groupSnapshotName = utils.GetVolumeGroupSnapshotParentObjectName(snapshot)
+	}
 	// Block deletion if this snapshot belongs to a group snapshot.
-	if snapshot.Status != nil && snapshot.Status.VolumeGroupSnapshotName != nil {
-		groupSnapshot, err := ctrl.groupSnapshotLister.VolumeGroupSnapshots(snapshot.Namespace).Get(*snapshot.Status.VolumeGroupSnapshotName)
+	if groupSnapshotName != "" {
+		if ctrl.groupSnapshotLister == nil {
+			return fmt.Errorf("failed to delete snapshot %s: group snapshot lister is not initialized", utils.SnapshotKey(snapshot))
+		}
+		groupSnapshot, err := ctrl.groupSnapshotLister.VolumeGroupSnapshots(snapshot.Namespace).Get(groupSnapshotName)
 		if err == nil {
 			msg := fmt.Sprintf("deletion of the individual volume snapshot %s is not allowed as it belongs to group snapshot %s. Deleting the group snapshot will trigger the deletion of all the individual volume snapshots that are part of the group.", utils.SnapshotKey(snapshot), utils.GroupSnapshotKey(groupSnapshot))
 			klog.Error(msg)

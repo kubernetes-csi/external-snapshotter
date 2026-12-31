@@ -109,7 +109,7 @@ func TestIsVolumeSnapshotGroupMember(t *testing.T) {
 				t.Errorf("IsVolumeSnapshotGroupMember(s) = %v WANT %v", result, test.expected)
 			}
 
-			resultParentObject := getVolumeGroupSnapshotParentObjectName(test.snapshot)
+			resultParentObject := GetVolumeGroupSnapshotParentObjectName(test.snapshot)
 			if resultParentObject != test.expectedParentObjectName {
 				t.Errorf("GetVolumeGroupSnapshotParentObjectName(s) = %v WANTED %v", resultParentObject, test.expectedParentObjectName)
 			}
