@@ -29,9 +29,9 @@ import (
 // between volume snapshots and their volume group snapshot owner
 const VolumeSnapshotParentGroupIndex = "ByVolumeGroupSnapshotMembership"
 
-// getVolumeGroupSnapshotParentObjectName returns the name of the parent group snapshot, if present.
-// The second return value is true when the parent object have been found, false otherwise.
-func getVolumeGroupSnapshotParentObjectName(snapshot *crdv1.VolumeSnapshot) string {
+// GetVolumeGroupSnapshotParentObjectName returns the name of the parent group snapshot, if present.
+// It returns an empty string if the snapshot is nil or has no VolumeGroupSnapshot owner reference.
+func GetVolumeGroupSnapshotParentObjectName(snapshot *crdv1.VolumeSnapshot) string {
 	if snapshot == nil {
 		return ""
 	}
@@ -54,14 +54,14 @@ func getVolumeGroupSnapshotParentObjectName(snapshot *crdv1.VolumeSnapshot) stri
 // IsVolumeGroupSnapshotMember returns true if the passed VolumeSnapshot object
 // is a member of a VolumeGroupSnapshot.
 func IsVolumeGroupSnapshotMember(snapshot *crdv1.VolumeSnapshot) bool {
-	parentName := getVolumeGroupSnapshotParentObjectName(snapshot)
+	parentName := GetVolumeGroupSnapshotParentObjectName(snapshot)
 	return len(parentName) > 0
 }
 
 // VolumeSnapshotParentGroupKeyFunc maps a member snapshot to the name
 // of the parent VolumeGroupSnapshot
 func VolumeSnapshotParentGroupKeyFunc(snapshot *crdv1.VolumeSnapshot) string {
-	parentName := getVolumeGroupSnapshotParentObjectName(snapshot)
+	parentName := GetVolumeGroupSnapshotParentObjectName(snapshot)
 	if len(parentName) == 0 {
 		return ""
 	}
@@ -81,7 +81,7 @@ func VolumeSnapshotParentGroupKeyFuncByComponents(objectKey types.NamespacedName
 // NeedToAddVolumeGroupSnapshotOwnership checks if the passed snapshot is a member
 // of a volume group snapshot but the ownership is missing
 func NeedToAddVolumeGroupSnapshotOwnership(snapshot *crdv1.VolumeSnapshot) bool {
-	parentObjectName := getVolumeGroupSnapshotParentObjectName(snapshot)
+	parentObjectName := GetVolumeGroupSnapshotParentObjectName(snapshot)
 	if len(parentObjectName) > 0 {
 		return false
 	}

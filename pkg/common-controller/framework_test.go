@@ -1989,10 +1989,13 @@ func runSyncTests(t *testing.T, tests []controllerTest, snapshotClasses []*crdv1
 			ctrl.contentStore.Add(content)
 			reactor.contents[content.Name] = content
 		}
+		groupSnapshotIndexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
 		for _, groupsnapshot := range test.initialGroupSnapshots {
 			ctrl.groupSnapshotStore.Add(groupsnapshot)
 			reactor.groupSnapshots[groupsnapshot.Name] = groupsnapshot
+			groupSnapshotIndexer.Add(groupsnapshot)
 		}
+		ctrl.groupSnapshotLister = groupstoragelisters.NewVolumeGroupSnapshotLister(groupSnapshotIndexer)
 		for _, groupcontent := range test.initialGroupContents {
 			ctrl.groupSnapshotContentStore.Add(groupcontent)
 			reactor.groupContents[groupcontent.Name] = groupcontent

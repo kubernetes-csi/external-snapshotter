@@ -19,9 +19,11 @@ package common_controller
 import (
 	"testing"
 
+	groupsnapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1"
 	crdv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	"github.com/kubernetes-csi/external-snapshotter/v8/pkg/utils"
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestGroupSnapshotFinalizer(t *testing.T) {
@@ -150,4 +152,94 @@ func TestGroupSnapshotFinalizer(t *testing.T) {
 		},
 	}
 	runSyncTests(t, tests, nil, groupSnapshotClasses)
+}
+
+func withSnapshotOwnerReferences(snapshots []*crdv1.VolumeSnapshot, ownerRefs ...metav1.OwnerReference) []*crdv1.VolumeSnapshot {
+	for i := range snapshots {
+		snapshots[i].OwnerReferences = ownerRefs
+	}
+	return snapshots
+}
+
+func TestVolumeSnapshotInGroupFinalizerOnDelete(t *testing.T) {
+	parentGroup := newGroupSnapshotArray(
+		"group-snap-1-1", "group-snapuid1-1", map[string]string{
+			"app.kubernetes.io/name": "postgresql",
+		},
+		"", classGold, "groupsnapcontent-group-snapuid1-1", &False, nil, nil, false, false, nil,
+	)
+	parentOwnerRef := utils.BuildVolumeGroupSnapshotOwnerReference(parentGroup[0])
+
+	tests := []controllerTest{
+		{
+			name: "failed group snapshot deleted with nil status.volumeGroupSnapshotName removes in-group and as-source finalizers",
+			initialSnapshots: withSnapshotOwnerReferences(
+				withSnapshotFinalizers(
+					newSnapshotArray("member-snap-1", "member-snap-uid-1", "claim1-1", "", classGold, "", &False, nil, nil, nil, false, false, &timeNowMetav1),
+					utils.VolumeSnapshotInGroupFinalizer,
+					utils.VolumeSnapshotAsSourceFinalizer,
+				),
+				parentOwnerRef,
+			),
+			expectedSnapshots: withSnapshotOwnerReferences(
+				newSnapshotArray("member-snap-1", "member-snap-uid-1", "claim1-1", "", classGold, "", &False, nil, nil, nil, false, false, &timeNowMetav1),
+				parentOwnerRef,
+			),
+			initialClaims:  newClaimArray("claim1-1", "pvc-uid1-1", "1Gi", "volume1-1", v1.ClaimBound, &classGold),
+			expectedEvents: noevents,
+			errors:         noerrors,
+			test:           testSyncSnapshot,
+			expectSuccess:  true,
+		},
+		{
+			name: "failed group snapshot deleted with only in-group finalizer remaining removes finalizer",
+			initialSnapshots: withSnapshotOwnerReferences(
+				withSnapshotFinalizers(
+					newSnapshotArray("member-snap-2", "member-snap-uid-2", "claim1-2", "", classGold, "", &False, nil, nil, nil, false, false, &timeNowMetav1),
+					utils.VolumeSnapshotInGroupFinalizer,
+				),
+				parentOwnerRef,
+			),
+			expectedSnapshots: withSnapshotOwnerReferences(
+				newSnapshotArray("member-snap-2", "member-snap-uid-2", "claim1-2", "", classGold, "", &False, nil, nil, nil, false, false, &timeNowMetav1),
+				parentOwnerRef,
+			),
+			initialClaims:  newClaimArray("claim1-2", "pvc-uid1-2", "1Gi", "volume1-2", v1.ClaimBound, &classGold),
+			expectedEvents: noevents,
+			errors:         noerrors,
+			test:           testSyncSnapshot,
+			expectSuccess:  true,
+		},
+		{
+			name: "parent group snapshot still exists with nil status.volumeGroupSnapshotName blocks member deletion",
+			initialGroupSnapshots: []*groupsnapshotv1.VolumeGroupSnapshot{
+				parentGroup[0].DeepCopy(),
+			},
+			expectedGroupSnapshots: []*groupsnapshotv1.VolumeGroupSnapshot{
+				parentGroup[0].DeepCopy(),
+			},
+			initialSnapshots: withSnapshotOwnerReferences(
+				withSnapshotFinalizers(
+					newSnapshotArray("member-snap-3", "member-snap-uid-3", "claim1-3", "", classGold, "", &False, nil, nil, nil, false, false, &timeNowMetav1),
+					utils.VolumeSnapshotInGroupFinalizer,
+					utils.VolumeSnapshotAsSourceFinalizer,
+				),
+				parentOwnerRef,
+			),
+			expectedSnapshots: withSnapshotOwnerReferences(
+				withSnapshotFinalizers(
+					newSnapshotArray("member-snap-3", "member-snap-uid-3", "claim1-3", "", classGold, "", &False, nil, nil, nil, false, false, &timeNowMetav1),
+					utils.VolumeSnapshotInGroupFinalizer,
+					utils.VolumeSnapshotAsSourceFinalizer,
+				),
+				parentOwnerRef,
+			),
+			initialClaims:  newClaimArray("claim1-3", "pvc-uid1-3", "1Gi", "volume1-3", v1.ClaimBound, &classGold),
+			expectedEvents: []string{"Warning SnapshotDeletePending"},
+			errors:         noerrors,
+			test:           testSyncSnapshotError,
+			expectSuccess:  false,
+		},
+	}
+	runSyncTests(t, tests, snapshotClasses, groupSnapshotClasses)
 }
